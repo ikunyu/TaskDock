@@ -11,6 +11,7 @@ import AppButton from '../components/AppButton.vue';
 import ThemeSelect from '../components/ThemeSelect.vue';
 import DetailDrawer from '../components/DetailDrawer.vue';
 import TaskList from '../components/TaskList.vue';
+import FoodWheel from '../components/FoodWheel.vue';
 import { bridge, nativeMode } from '../services/bridge';
 import { useAppStore } from '../stores/app';
 import { useTasksStore } from '../stores/tasks';
@@ -19,7 +20,7 @@ const app = useAppStore(),
   store = useTasksStore();
 const settingsOpen = ref(false);
 const queryRefresh = ref(0);
-const mode = ref<'tasks' | 'calendar' | 'week'>('tasks');
+const mode = ref<'tasks' | 'calendar' | 'week' | 'food'>('tasks');
 const createDate = ref<string | null>(null),
   selectedRecord = ref<Task | null>(null);
 let stopSettings: (() => void) | undefined;
@@ -221,6 +222,16 @@ async function openWindow(label: 'widget' | 'quick-entry') {
           <AppIcon name="plan" /><span>周概览</span>
         </button>
         <div class="sidebar-divider" />
+        <div class="workspace-label">生活</div>
+        <button
+          class="nav-item nav-extra"
+          :class="{ active: mode === 'food' }"
+          :aria-current="mode === 'food' ? 'page' : undefined"
+          @click="mode = 'food'"
+        >
+          <AppIcon name="food" /><span>今天吃什么</span>
+        </button>
+        <div class="sidebar-divider" />
         <div class="workspace-label">桌面空间</div>
         <button class="nav-item" @click="openWindow('widget')">
           <AppIcon name="widget" /><span>悬浮小组件</span><AppIcon name="arrow" :size="15" />
@@ -248,9 +259,11 @@ async function openWindow(label: 'widget' | 'quick-entry') {
               ? '周概览'
               : mode === 'calendar'
                 ? '月历'
-                : isTaskWorkspace
-                  ? '任务'
-                  : current.title
+                : mode === 'food'
+                  ? '今天吃什么'
+                  : isTaskWorkspace
+                    ? '任务'
+                    : current.title
           }}
         </div>
         <AppButton
@@ -281,6 +294,7 @@ async function openWindow(label: 'widget' | 'quick-entry') {
           @open="edit"
           @create="create"
         />
+        <FoodWheel v-else-if="mode === 'food'" />
         <template v-else>
           <div class="page-heading">
             <div>

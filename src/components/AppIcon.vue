@@ -18,6 +18,7 @@ const paths: Record<string, string> = {
   shield: 'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Zm-4 9 3 3 5-6',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
   folder: 'M3 5h7l2 3h9v12H3V5Z',
+  food: 'M4 12h16a8 8 0 0 1-16 0Zm4-5 2 5m4-5-2 5',
 };
 const path = computed(() => paths[props.name] ?? paths.today);
 </script>
