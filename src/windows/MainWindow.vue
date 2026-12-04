@@ -1,7 +1,5 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
-import CalendarView from '../components/CalendarView.vue';
-import WeekOverview from '../components/WeekOverview.vue';
 import ReminderCenter from '../components/ReminderCenter.vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -19,8 +17,7 @@ import type { Task, TaskView } from '../task-types';
 const app = useAppStore(),
   store = useTasksStore();
 const settingsOpen = ref(false);
-const queryRefresh = ref(0);
-const mode = ref<'tasks' | 'calendar' | 'week' | 'food'>('tasks');
+const mode = ref<'tasks' | 'food'>('tasks');
 const createDate = ref<string | null>(null),
   selectedRecord = ref<Task | null>(null);
 let stopSettings: (() => void) | undefined;
@@ -157,7 +154,7 @@ function create(day?: string) {
 }
 function saved(id: string) {
   const task = store.tasks.find((item) => item.id === id);
-  if (!selectedId.value && task && mode.value !== 'week') {
+  if (!selectedId.value && task) {
     navigate(!task.plannedDate ? 'inbox' : task.plannedDate > store.today ? 'plan' : 'today');
     categoryFilter.value = '';
   }
@@ -206,22 +203,6 @@ async function openWindow(label: 'widget' | 'quick-entry') {
           </button>
         </nav>
         <div class="sidebar-divider" />
-        <button
-          class="nav-item nav-extra"
-          :class="{ active: mode === 'calendar' }"
-          @click="mode = 'calendar'"
-        >
-          <AppIcon name="plan" /><span>月历</span>
-        </button>
-        <button
-          class="nav-item nav-extra"
-          :class="{ active: mode === 'week' }"
-          :aria-current="mode === 'week' ? 'page' : undefined"
-          @click="mode = 'week'"
-        >
-          <AppIcon name="plan" /><span>周概览</span>
-        </button>
-        <div class="sidebar-divider" />
         <div class="workspace-label">生活</div>
         <button
           class="nav-item nav-extra"
@@ -255,46 +236,18 @@ async function openWindow(label: 'widget' | 'quick-entry') {
         <div class="breadcrumb">
           我的工作台 <span>/</span
           >{{
-            mode === 'week'
-              ? '周概览'
-              : mode === 'calendar'
-                ? '月历'
-                : mode === 'food'
-                  ? '今天吃什么'
-                  : isTaskWorkspace
-                    ? '任务'
-                    : current.title
+            mode === 'food' ? '今天吃什么' : isTaskWorkspace ? '任务' : current.title
           }}
         </div>
         <AppButton
           variant="ghost"
           :disabled="store.refreshing"
-          @click="mode === 'tasks' || mode === 'week' ? store.refresh() : queryRefresh++"
+          @click="store.refresh()"
           >{{ store.refreshing ? '刷新中…' : '刷新任务' }}</AppButton
         >
       </header>
-      <section class="content-body" :class="{ 'week-content': mode === 'week' }">
-        <p v-if="mode === 'week' && notice" class="success-note" role="status">{{ notice }}</p>
-        <WeekOverview
-          v-if="mode === 'week'"
-          :tasks="store.tasks"
-          :categories="store.categories"
-          :today="store.today"
-          :clock="store.now"
-          :loading="!store.ready || store.refreshing"
-          @open="edit"
-          @create="create"
-        />
-        <CalendarView
-          v-else-if="mode === 'calendar'"
-          :categories="store.categories"
-          :revision="store.revision + queryRefresh"
-          :today="store.today"
-          :clock="store.now"
-          @open="edit"
-          @create="create"
-        />
-        <FoodWheel v-else-if="mode === 'food'" />
+      <section class="content-body">
+        <FoodWheel v-if="mode === 'food'" />
         <template v-else>
           <div class="page-heading">
             <div>
