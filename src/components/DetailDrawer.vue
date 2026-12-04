@@ -250,10 +250,10 @@ async function remove() {
       </label>
       <div class="form-grid">
         <DateField
-          v-if="!wishlist && (task || !repeating)"
+          v-if="!wishlist && (!repeating || task)"
           :model-value="deadlineDate"
           @update:model-value="setDeadlineDate"
-          label="截止日期"
+          :label="repeating ? '本次日期' : '截止日期'"
           :min="minimumDate"
           required
           :disabled="store.busy"
