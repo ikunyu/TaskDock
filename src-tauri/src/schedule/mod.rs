@@ -4,6 +4,8 @@ mod model;
 mod periodic;
 pub(crate) mod repository;
 mod runtime;
+#[cfg(test)]
+mod tests;
 pub use commands::*;
 pub use model::*;
 pub use runtime::start;

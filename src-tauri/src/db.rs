@@ -3,7 +3,7 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Mutex, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 struct Migration {
     version: u32,
     name: &'static str,
@@ -49,6 +49,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 8,
         name: "widget_lock",
         sql: include_str!("../migrations/0008_widget_lock.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "audit_operations",
+        sql: include_str!("../migrations/0009_audit_operations.sql"),
     },
 ];
 
@@ -314,7 +319,7 @@ mod tests {
         }
         connection
             .execute(
-                "UPDATE schema_migrations SET version = 9 WHERE version=2",
+                "UPDATE schema_migrations SET version = 42 WHERE version=2",
                 [],
             )
             .unwrap();

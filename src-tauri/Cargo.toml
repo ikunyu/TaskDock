@@ -1,6 +1,6 @@
 [package]
 name = "taskdock"
-version = "1.2.3"
+version = "1.2.4"
 description = "TaskDock local Windows workspace"
 edition = "2021"
 rust-version = "1.99"
