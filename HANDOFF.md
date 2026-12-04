@@ -1,4 +1,4 @@
-# TaskDock 项目交接文档
+﻿# TaskDock 项目交接文档
 
 > 当前路径以 [E盘迁移交接](docs/path-migration-handoff.md) 为准：**E:\vibecoding\tododock**。原 F:\tododock 已不存在；历史报告里的F盘路径仅用于追溯，不作为当前工作目录或文件链接。
 
@@ -10,18 +10,18 @@
 | --------------- | -------------------------------------------------------------------------------------------- |
 | 当前开发目录    | E:\vibecoding\tododock；必须显式从此目录执行命令，旧F盘位置已失效                            |
 | 应用名称 / 标识 | TaskDock / `com.taskdock.desktop`                                                            |
-| 显示版本        | **1.2.6**；未经用户要求，不自动提高版本                                                      |
+| 显示版本        | **1.2.7**；未经用户要求，不自动提高版本                                                      |
 | SQLite 目标     | **Schema 9**，9 个上行迁移、8 个下行脚本，共 17 个 SQL 文件                                  |
-| 内部构建号      | **202611030030**，见 `release-config.json`                                                   |
-| 更新协议版本    | `1.0.0+202611030030`；与显示版本分开管理                                                     |
+| 内部构建号      | **202611030031**，见 `release-config.json`                                                   |
+| 更新协议版本    | `1.0.0+202611030031`；与显示版本分开管理                                                     |
 | 源码仓库        | <https://github.com/ikunyu/TaskDock>；交接核对时为公开仓库，默认分支 main                    |
-| 业务代码基线    | 5af5d6b7b67523754a0bfc110e3e2a5337d6fe7a 之上的 1.2.6 提交（以当前本地源码为准）             |
-| 远端核对        | 1.2.6 已提交并推送到 main，安装包已发布到 GitHub Releases                                     |
-| 本地交付构建    | artifacts/release/latest.json记录1.0.0+202611030030，应用1.2.6；GitHub最新发布状态以仓库为准 |
+| 业务代码基线    | 5af5d6b7b67523754a0bfc110e3e2a5337d6fe7a 之上的 1.2.7 提交（以当前本地源码为准）             |
+| 远端核对        | 1.2.7 已提交并推送到 main，安装包已发布到 GitHub Releases                                     |
+| 本地交付构建    | artifacts/release/latest.json记录1.0.0+202611030031，应用1.2.7；GitHub最新发布状态以仓库为准 |
 
 后续接手先读取实际 `git status`、最新 main、`release-config.json`、`package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/src/db.rs`，不能只按本文中的快照操作。
 
-本次交接起点是 1.2.6 发布：修复重复任务下一周期不生成（Schema 9 放宽审计操作约束），新增「今天吃什么」转盘页（占位选项）。未启动软件做原生验收，未访问真实数据库。
+本次交接起点是 1.2.7 发布：修复重复任务下一周期不生成（Schema 9 放宽审计操作约束），新增「今天吃什么」转盘页（占位选项）。未启动软件做原生验收，未访问真实数据库。
 
 ## 2. 产品现状与用户习惯
 
@@ -30,7 +30,8 @@
 - 任务创建、编辑、完成/撤销完成、确认后永久删除，分类、优先级、描述和子任务进度。
 - “任务”入口下的今天 / 未来事项；独立心愿单、已完成、月历、周概览。周按周一到周日计算，周概览采用紧凑行布局。
 - 主窗口、桌面悬浮小组件、快速输入；托盘、全局快捷键、开机启动和单实例保护。
-- 首次指定时间、截止及提前提醒、稍后提醒、定期提醒同一任务、Windows 通知及应用内提醒中心。
+- 首次指定时间、截止及提前提醒、稍后提醒、定期提醒同一任务、Windows 通知及应用内提醒中心。自 1.2.7 起这些提醒**不再有新建/编辑入口**（任务详情底部的「提醒与重复」区域已移除），但后端接口、已存配置和提醒中心都保留，旧任务到期仍会提醒。
+- 重复开关在任务标题下方：「不重复」时才出现截止日期/截止方式；选了重复就只展开间隔、星期/每月几号、第一次开始和结束日期，且不写入截止字段。
 - 每日、每周、每月、自定义间隔的重复任务：同一时间只保留当前周期的一份实例，下一周期开始时（无论上一份是否完成）自动生成新的，结束日期及此后实例规则调整仍保留。
 - SQLite 一致性备份、保留策略、手动备份、安全恢复和 JSON/CSV 导出。
 - GitHub 检查更新、下载、签名验证和用户确认安装重启。
@@ -165,9 +166,9 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
 ### 版本规则
 
-- 显示版本为1.2.6，只有用户明确要求才提高。提高时同步 package.json/lock、Cargo.toml/lock、tauri.conf.json、release-config.json，以及 app Store / bridge 的初始版本；可直接运行 `python scripts/bump-version.py <新版本>`。
+- 显示版本为1.2.7，只有用户明确要求才提高。提高时同步 package.json/lock、Cargo.toml/lock、tauri.conf.json、release-config.json，以及 app Store / bridge 的初始版本；可直接运行 `python scripts/bump-version.py <新版本>`。
 - 发布一次新程序时递增 `release-config.json.build`。`npm run package:windows` 会自动递增，所以重试同一未发布构建不要再次加号。
-- 更新客户端固定识别 `1.0.0+BUILD` 和兼容文件名 `TaskDock_1.0.0_x64-setup.exe`。**不能只因显示版本已是1.2.6就改掉这两个值。** 兼容别名与真实版本安装包字节相同。
+- 更新客户端固定识别 `1.0.0+BUILD` 和兼容文件名 `TaskDock_1.0.0_x64-setup.exe`。**不能只因显示版本已是1.2.7就改掉这两个值。** 兼容别名与真实版本安装包字节相同。
 - 更新地址固定为 `https://github.com/ikunyu/TaskDock/releases/latest/download/latest.json`，下载 URL 也限制在该仓库。移动开发目录不需要改地址；换仓库涉及旧客户端升级桥接，不能直接替换后假定旧设备可用。
 
 ### 新维护者认证
@@ -217,9 +218,9 @@ npm run package:windows
 
 | 文件                                               | 参考值                                                                                    |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TaskDock.exe`                                     | 19,243,008字节；SHA256 `7D44B1A2D0494DE5E8FA2E3B8C0BFB8804CEDC2DCCFFD01B01E06420A00F5204` |
-| `TaskDock_1.2.6_x64-setup.exe`                     | 6,644,133字节；SHA256 `CE0473139E65426EF48CB6244751DF8BBCB79D31ADCFE2D2D8B5C05F0D4BF25A`  |
-| `TaskDock-1.2.6-source.zip`                        | 源码归档，无私钥/凭据/任务数据；新增交接文档后归档内容及哈希可能更新                      |
+| `TaskDock.exe`                                     | 19,238,912字节；SHA256 `0654B85C6929D38B95C5C2427E52F909D63749A0D46034213CF728D5038B1944` |
+| `TaskDock_1.2.7_x64-setup.exe`                     | 6,645,994字节；SHA256 `12DE34C659C9CC7A74C8862819AD0FCFDA9BD3B7FA8C6471E5CF9B0554BA93B3`  |
+| `TaskDock-1.2.7-source.zip`                        | 源码归档，无私钥/凭据/任务数据；新增交接文档后归档内容及哈希可能更新                      |
 | `latest.json`、`.exe.sig`、`UPDATE-SHA256SUMS.txt` | 更新清单、签名与发布资产校验信息                                                          |
 
 NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通卸载保留非空 data、logs、webview；不能为了打包递归删除安装目录。正式安装/卸载的实际结果仍待验收。
@@ -228,7 +229,7 @@ NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通�
 
 ## 7. 实际验证状态
 
-以下是早期1.1.1透明度修复阶段的验证记录，不代表当前1.2.6已重新完成验收；当时已实际完成 TypeScript 检查、Rust all-targets 静态编译、Rust/受影响前端格式检查、Release/NSIS 构建及更新签名核对。已从公开更新地址下载清单和安装包并比对哈希。相关历史证据可在已迁移工程的以下相对路径查找：
+以下是早期1.1.1透明度修复阶段的验证记录，不代表当前1.2.7已重新完成验收；当时已实际完成 TypeScript 检查、Rust all-targets 静态编译、Rust/受影响前端格式检查、Release/NSIS 构建及更新签名核对。已从公开更新地址下载清单和安装包并比对哈希。相关历史证据可在已迁移工程的以下相对路径查找：
 
 - `artifacts/widget-lock-opacity-check.log`
 - `artifacts/github-update-lock-opacity-build.log`
@@ -273,7 +274,7 @@ NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通�
 
 ```text
 你接手的是 TaskDock Windows 桌面待办项目，请先读项目根目录 HANDOFF.md、README.md、CONTRIBUTING.md，再核对实际源码、Git状态和 release-config.json。
-当前项目根目录固定为 E:\vibecoding\tododock；旧F盘目录已不存在。工具调用必须显式使用这个E盘工作目录，不能沿用旧聊天中的cwd。若环境仍登记旧F盘路径，需要在当前E盘项目下继续工作。当前业务基线为1.2.6、Schema9、内部build202611030030；继续核对实际最新提交。
+当前项目根目录固定为 E:\vibecoding\tododock；旧F盘目录已不存在。工具调用必须显式使用这个E盘工作目录，不能沿用旧聊天中的cwd。若环境仍登记旧F盘路径，需要在当前E盘项目下继续工作。当前业务基线为1.2.7、Schema9、内部build202611030031；继续核对实际最新提交。
 保留唯一Rust LocalService、SQLite、revision事件、任务version乐观锁、设置草稿以及分窗口最小权限。
 保留最新的开锁/关锁图标、直接点击解锁和统一透明度实现；widget-lock辅助页仅负责输入，不重复绘制可见图标。
 不要重初始化、修改已发布迁移、删除用户数据、上传私钥或擅自提高显示版本。

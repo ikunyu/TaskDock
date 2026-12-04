@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import ScheduleEditor from './ScheduleEditor.vue';
+import RepeatEditor from './RepeatEditor.vue';
 import { emptySchedule } from '../schedule-types';
 import type { Task, TaskDraft } from '../task-types';
 import {
@@ -172,12 +172,16 @@ async function save() {
           ? draft.plannedDate
           : deadlineDate.value || null,
       categoryId: draft.categoryId || null,
-      dueDate: unchanged
-        ? draft.dueDate
-        : dueKind.value === 'date'
-          ? deadlineDate.value || null
-          : null,
-      dueAt: unchanged ? draft.dueAt : exactTime,
+      dueDate: repeating.value
+        ? unchanged
+          ? draft.dueDate
+          : null
+        : unchanged
+          ? draft.dueDate
+          : dueKind.value === 'date'
+            ? deadlineDate.value || null
+            : null,
+      dueAt: unchanged ? draft.dueAt : repeating.value ? null : exactTime,
       subtasks: draft.subtasks.map((item) => ({ ...item })),
     };
     const invalid = validateDraft(value) || (!props.task ? validateCreationDates(value) : null);
@@ -239,6 +243,16 @@ async function remove() {
           :disabled="store.busy"
           :placeholder="wishlist ? '比如：买一台电脑' : '想完成什么？'"
       /></label>
+      <RepeatEditor
+        v-if="!wishlist"
+        :minimum-date="minimumDate"
+        :model-value="draft.schedule ?? emptySchedule()"
+        :busy="store.busy"
+        :start-date="deadlineDate"
+        :start-visible="!task"
+        @update:model-value="draft.schedule = $event"
+        @update:start-date="setDeadlineDate"
+      />
       <label
         >任务描述<textarea
           v-model="draft.description"
@@ -267,7 +281,7 @@ async function remove() {
           </select></label
         >
       </div>
-      <template v-if="!wishlist || legacyScheduling">
+      <template v-if="(!wishlist || legacyScheduling) && !repeating">
         <DateField
           v-if="wishlist && (dueKind !== 'none' || draft.dueAt || draft.dueDate)"
           :model-value="deadlineDate"
@@ -323,16 +337,6 @@ async function remove() {
             >
           </div>
         </div>
-        <ScheduleEditor
-          :minimum-date="minimumDate"
-          :model-value="draft.schedule ?? emptySchedule()"
-          :has-due="dueKind !== 'none' && !!deadlineDate"
-          :busy="store.busy"
-          :start-date="deadlineDate"
-          :start-visible="!task"
-          @update:model-value="draft.schedule = $event"
-          @update:start-date="setDeadlineDate"
-        />
         <label v-if="task?.schedule?.seriesId"
           >修改范围<select v-model="draft.repeatScope" :disabled="store.busy">
             <option value="once">仅此一次（后续规则不变）</option>
