@@ -430,7 +430,14 @@ pub fn generate(tx: &Transaction<'_>) -> Result<(), ServiceError> {
         }
         if day < horizon() {
             processed += 1;
-            for _ in 0..366 {
+            // Only the newest cycle that has already started is materialized.
+            // Skipped cycles are not created at all: creating them and then
+            // soft-deleting them every tick would store one tombstone per missed
+            // cycle forever, which is exactly the growth this avoids.
+            let mut due: Option<NaiveDate> = None;
+            let mut walked = 0_u32;
+            let mut reached_today = true;
+            while day < today {
                 let Some(next) = day.succ_opt() else { break };
                 if next > today {
                     break;
@@ -441,11 +448,25 @@ pub fn generate(tx: &Transaction<'_>) -> Result<(), ServiceError> {
                 }
                 day = next;
                 if matches(&rule, start, day) && !exclusions.contains(&day.to_string()) {
-                    let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM task_schedule WHERE series_id=?1 AND occurrence_date=?2)",params![sid,day.to_string()],|r|r.get(0))?;
+                    due = Some(day);
+                }
+                walked += 1;
+                if walked >= 4000 {
+                    // A series left untouched for over a decade: stop here and let
+                    // the next tick continue instead of scanning without a bound.
+                    reached_today = false;
+                    break;
+                }
+            }
+            if reached_today {
+                day = today;
+            }
+            if let Some(target) = due {
+                    let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM task_schedule WHERE series_id=?1 AND occurrence_date=?2)",params![sid,target.to_string()],|r|r.get(0))?;
                     if !exists {
                         let mut draft = template.clone();
-                        let days = (day - start).num_days();
-                        draft.planned_date = Some(day.to_string());
+                        let days = (target - start).num_days();
+                        draft.planned_date = Some(target.to_string());
                         draft.due_date = template
                             .due_date
                             .as_deref()
@@ -481,14 +502,10 @@ pub fn generate(tx: &Transaction<'_>) -> Result<(), ServiceError> {
                         let id = tasks::repository::insert_scheduled(tx, draft)?;
                         let mut c = info(tx, &id)?.ok_or(ServiceError::InvalidSettings)?.config;
                         c.recurrence = Some(rule.clone());
-                        tx.execute("UPDATE task_schedule SET series_id=?1,occurrence_date=?2,config_json=?3 WHERE task_id=?4",params![sid,day.to_string(),serde_json::to_string(&c)?,id])?;
+                        tx.execute("UPDATE task_schedule SET series_id=?1,occurrence_date=?2,config_json=?3 WHERE task_id=?4",params![sid,target.to_string(),serde_json::to_string(&c)?,id])?;
                         tasks::repository::schedule_audit(tx, &id, "recurrence_generate", None)?;
                         generated += 1;
                     }
-                }
-                if generated >= 50 {
-                    break;
-                }
             }
         }
         supersede_pending(tx, &sid, &today_text, start)?;
