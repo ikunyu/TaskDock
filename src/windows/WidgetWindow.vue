@@ -33,7 +33,14 @@ async function syncLockBounds() {
   if (!button || !app.ready || disposed) return;
   const rect = button.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
-  const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  // Whole pixels only: fractional layout positions flip between two values and
+  // would keep repositioning the lock overlay, which reads as jitter.
+  const bounds = {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+  };
   const key = JSON.stringify(bounds);
   if (key === lockBoundsKey) return true;
   try {
@@ -57,7 +64,9 @@ let requestedKey = '',
 // that feeds back into the measurement from oscillating.
 let appliedMode = false,
   appliedHeight = 0,
+  appliedWidth = 0,
   previousHeight = -1,
+  previousWidth = -1,
   appliedAt = 0;
 let measureTimer: ReturnType<typeof setTimeout> | undefined;
 let observer: ResizeObserver | undefined;
@@ -165,17 +174,23 @@ async function syncLayout() {
   const key = mode ? `expanded:${lastHeight}` : `${lastWidth}:${lastHeight}`;
   if (key === requestedKey) return;
   // Anti-flap: when a native resize feeds back into the measurement, some
-  // environments alternate between two neighbouring heights forever. Keep the
-  // height that is already applied instead of chasing the oscillation, and
-  // ignore the few pixels of noise that cannot change what is visible.
+  // environments alternate between two neighbouring sizes forever. Keep the size
+  // that is already applied instead of chasing the oscillation, and ignore the
+  // few pixels of noise that cannot change what is visible. Compact mode compares
+  // the width as well, because its width is derived from the measured header.
   const stamp = performance.now();
-  if (
-    mode === appliedMode &&
-    ((lastHeight === previousHeight && lastHeight !== appliedHeight && stamp - appliedAt < 2000) ||
-      (lastHeight !== appliedHeight && Math.abs(lastHeight - appliedHeight) < 3))
-  ) {
-    requestedKey = key;
-    return;
+  if (mode === appliedMode) {
+    const heightNoise =
+      Math.abs(lastHeight - appliedHeight) < 3 ||
+      (lastHeight === previousHeight && lastHeight !== appliedHeight && stamp - appliedAt < 2000);
+    const widthNoise =
+      mode ||
+      Math.abs(lastWidth - appliedWidth) < 3 ||
+      (lastWidth === previousWidth && lastWidth !== appliedWidth && stamp - appliedAt < 2000);
+    if (heightNoise && widthNoise) {
+      requestedKey = key;
+      return;
+    }
   }
   requestedKey = key;
   const request = ++layoutRequest,
@@ -189,6 +204,8 @@ async function syncLayout() {
       appliedMode = mode;
       previousHeight = appliedHeight;
       appliedHeight = height;
+      previousWidth = appliedWidth;
+      appliedWidth = width;
       appliedAt = performance.now();
     } catch (error) {
       if (!disposed && request === layoutRequest) {
