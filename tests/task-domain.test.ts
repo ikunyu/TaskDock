@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { task } from './fixtures';
+import { emptySchedule } from '../src/schedule-types';
 import {
   blankDraft,
   inView,
@@ -69,6 +70,24 @@ describe('calendar dates and four task views', () => {
     expect(inView(item, 'today', '2026-10-29')).toBe(true);
     expect(overdue(item, '2026-10-29')).toBeNull();
     expect(overdue(item, '2026-10-30')).toBe('超时任务');
+  });
+  it('holds a repeating series out of the future list until its cycle day', () => {
+    const repeating = task({
+      id: 'repeat',
+      plannedDate: '2026-10-30',
+      schedule: {
+        config: emptySchedule(),
+        seriesId: 'series-1',
+        occurrenceDate: '2026-10-30',
+        nextAt: null,
+        hasNotified: false,
+      },
+    });
+    expect(inView(repeating, 'plan', '2026-10-28')).toBe(false);
+    expect(inView(repeating, 'today', '2026-10-28')).toBe(false);
+    expect(inView(repeating, 'today', '2026-10-30')).toBe(true);
+    expect(inView(repeating, 'today', '2026-11-02')).toBe(true);
+    expect(overdue(repeating, '2026-11-02')).toBe('超时任务');
   });
   it('keeps deadline-only inbox tasks in inbox and treats date-only deadlines as whole days', () => {
     const item = task({ plannedDate: null, dueDate: '2026-10-28' });

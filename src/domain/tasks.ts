@@ -75,6 +75,9 @@ export function inView(task: Task, view: TaskView, today: string, now = Date.now
   if (task.status !== 'pending') return false;
   const timedOut = isTimedOut(task, today, now);
   if (view === 'today') return timedOut || (task.plannedDate !== null && task.plannedDate <= today);
+  // A repeating series shows up on the day its cycle starts, not before: the
+  // stored first instance is not a plan for the future list.
+  if (task.schedule?.seriesId && (task.plannedDate ?? '') > today) return false;
   return !timedOut && task.plannedDate !== null && task.plannedDate > today;
 }
 export function tasksForView(
