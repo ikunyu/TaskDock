@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ScheduleConfig, Recurrence } from '../schedule-types';
 import DateField from './DateField.vue';
 const props = withDefaults(
@@ -23,8 +23,20 @@ const frequency = computed(() => props.modelValue.recurrence?.frequency ?? 'none
 const intervalLabel = computed(() =>
   frequency.value === 'weekly' ? '周' : frequency.value === 'monthly' ? '月' : '天',
 );
+const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+function weekdayOf(value: string) {
+  return (new Date(`${value}T00:00:00`).getDay() + 6) % 7;
+}
+function defaultRule(from: string | null | undefined) {
+  const day = from ? new Date(`${from}T00:00:00`) : new Date();
+  return {
+    weekdays: [(day.getDay() + 6) % 7],
+    monthDay: day.getDate(),
+  };
+}
 function setFrequency(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
+  const rule = defaultRule(props.startDate);
   update({
     recurrence:
       value === 'none'
@@ -32,8 +44,8 @@ function setFrequency(event: Event) {
         : {
             frequency: value as Recurrence['frequency'],
             interval: 1,
-            weekdays: [new Date().getDay() === 0 ? 6 : new Date().getDay() - 1],
-            monthDay: new Date().getDate(),
+            weekdays: rule.weekdays,
+            monthDay: rule.monthDay,
             until: null,
           },
   });
@@ -42,10 +54,43 @@ function repeat(patch: Partial<Recurrence>) {
   if (props.modelValue.recurrence)
     update({ recurrence: { ...props.modelValue.recurrence, ...patch } });
 }
-function toggleDay(day: number) {
-  const days = props.modelValue.recurrence?.weekdays ?? [];
-  repeat({ weekdays: days.includes(day) ? days.filter((v) => v !== day) : [...days, day].sort() });
-}
+// 第一次开始决定第一份落在哪天，也决定"每周几 / 每月几号"，不再单独问一遍；
+// 只有旧数据里已经写过别的日子（多天或别的号数）时才不覆盖，并在说明里显示出来。
+const derived = ref<{ weekday: number; monthDay: number } | null>(null);
+watch(
+  () => [props.startDate, props.modelValue.recurrence?.frequency] as const,
+  ([start, current]) => {
+    const recurrence = props.modelValue.recurrence;
+    if (!start || !recurrence || !props.startVisible) return;
+    const weekday = weekdayOf(start);
+    const monthDay = Number(start.slice(8, 10));
+    const untouched =
+      derived.value === null ||
+      (current === 'weekly'
+        ? recurrence.weekdays.length === 1 && recurrence.weekdays[0] === derived.value.weekday
+        : recurrence.monthDay === derived.value.monthDay);
+    derived.value = { weekday, monthDay };
+    if (!untouched) return;
+    if (current === 'weekly' && (recurrence.weekdays.length !== 1 || recurrence.weekdays[0] !== weekday))
+      repeat({ weekdays: [weekday] });
+    if (current === 'monthly' && recurrence.monthDay !== monthDay) repeat({ monthDay });
+  },
+  { immediate: true },
+);
+const summary = computed(() => {
+  const recurrence = props.modelValue.recurrence;
+  if (!recurrence) return '';
+  const n = recurrence.interval;
+  if (recurrence.frequency === 'daily') return `每 ${n} 天一次`;
+  if (recurrence.frequency === 'interval') return `每 ${n} 天一次`;
+  if (recurrence.frequency === 'weekly') {
+    const days = recurrence.weekdays.length
+      ? recurrence.weekdays.map((d) => `周${WEEK[d] ?? '一'}`).join('、')
+      : '同一天';
+    return `每 ${n} 周在${days}一次`;
+  }
+  return `每 ${n} 个月在 ${recurrence.monthDay ?? 1} 号一次`;
+});
 </script>
 <template>
   <div class="repeat-editor" :class="{ active: !!modelValue.recurrence }">
@@ -69,26 +114,6 @@ function toggleDay(day: number) {
           required
           @input="repeat({ interval: Number(($event.target as HTMLInputElement).value) })"
       /></label>
-      <label v-if="frequency === 'monthly'"
-        >每月几号<input
-          type="number"
-          min="1"
-          max="31"
-          :value="modelValue.recurrence.monthDay"
-          :disabled="busy"
-          required
-          @input="repeat({ monthDay: Number(($event.target as HTMLInputElement).value) })"
-      /></label>
-      <div v-if="frequency === 'weekly'" class="repeat-days">
-        <label v-for="(name, day) in ['一', '二', '三', '四', '五', '六', '日']" :key="day">
-          <input
-            type="checkbox"
-            :checked="modelValue.recurrence.weekdays.includes(day)"
-            :disabled="busy"
-            @change="toggleDay(day)"
-          /><span>{{ name }}</span>
-        </label>
-      </div>
       <DateField
         v-if="startVisible"
         label="第一次开始"
@@ -106,7 +131,7 @@ function toggleDay(day: number) {
         @update:model-value="repeat({ until: $event })"
       />
       <p class="muted small">
-        同一天只有一份：勾完这一份，下个周期开始时再生成；没完成的会在下个周期开始时被替换。所选月份没有该日期时取最后一天。
+        {{ summary }}。同一天只保留一份：勾完这一份，下个周期开始时再生成；没完成的会在下个周期开始时被替换。
       </p>
     </template>
   </div>
@@ -125,31 +150,6 @@ function toggleDay(day: number) {
 }
 .repeat-toggle select {
   min-width: 96px;
-}
-.repeat-days {
-  display: flex;
-  gap: 4px;
-  padding-bottom: 6px;
-}
-.repeat-days label {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(120, 120, 128, 0.24);
-  font-size: 12px;
-  cursor: pointer;
-}
-.repeat-days input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-.repeat-days label:has(input:checked) {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 .repeat-editor .muted {
   flex-basis: 100%;
