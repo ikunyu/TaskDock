@@ -19,7 +19,13 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import DeleteTaskDialog from './DeleteTaskDialog.vue';
 import AppButton from './AppButton.vue';
 import DateField from './DateField.vue';
-const props = defineProps<{ task: Task | null; plannedDate?: string | null; wishlist?: boolean }>();
+const props = defineProps<{
+  task: Task | null;
+  plannedDate?: string | null;
+  wishlist?: boolean;
+  bare?: boolean;
+  header?: boolean;
+}>();
 const emit = defineEmits<{ close: []; saved: [id: string]; deleted: [] }>();
 const store = useTasksStore();
 const activeReminders = computed(() =>
@@ -212,6 +218,8 @@ async function remove() {
   <DialogFrame
     :title="wishlist ? (task ? '心愿详情' : '添加心愿') : task ? '任务详情' : '新建任务'"
     drawer
+    :bare="bare"
+    :header="header"
     :busy="store.busy"
     @close="close"
   >

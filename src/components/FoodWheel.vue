@@ -1,17 +1,24 @@
-<script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+﻿<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue';
 import AppButton from './AppButton.vue';
 import AppIcon from './AppIcon.vue';
+import { FOOD_OPTIONS, FOOD_PLACES, FOOD_PRICES, type FoodOption } from '../data/food-options';
 
-// 转盘选项：框架阶段先用占位数据，后续接到设置/数据库里再改这里。
-const options = ref<string[]>(['火锅', '烧烤', '面条', '米饭', '汉堡', '沙拉', '饺子', '麻辣烫']);
-
+const place = ref('全部');
+const price = ref('全部');
 const spinning = ref(false);
 const rotation = ref(0);
-const result = ref('');
-const winner = ref(-1);
+const picked = ref<FoodOption | null>(null);
 let timer: number | undefined;
 
+// One wheel; the filters decide what goes on it.
+const options = computed(() =>
+  FOOD_OPTIONS.filter(
+    (item) =>
+      (place.value === '全部' || item.place === place.value) &&
+      (price.value === '全部' || item.price === price.value),
+  ),
+);
 const segment = computed(() => 360 / Math.max(options.value.length, 1));
 const wheelStyle = computed(() => {
   if (!options.value.length) return { background: 'var(--surface)', transform: 'none' };
@@ -24,24 +31,29 @@ const wheelStyle = computed(() => {
     transform: `rotate(${rotation.value}deg)`,
   };
 });
-const highlight = computed(() =>
-  winner.value < 0
-    ? 'none'
-    : `conic-gradient(from ${winner.value * segment.value}deg, var(--accent-soft) 0deg ${segment.value}deg, transparent ${segment.value}deg 360deg)`,
+const highlight = computed(() => {
+  const index = options.value.findIndex((item) => item === picked.value);
+  if (index < 0) return 'none';
+  return `conic-gradient(from ${index * segment.value}deg, var(--accent-soft) 0deg ${segment.value}deg, transparent ${segment.value}deg 360deg)`;
+});
+const ticks = computed(() =>
+  options.value.length > 40
+    ? []
+    : options.value.map((_, i) => ({ transform: `rotate(${i * segment.value}deg)` })),
 );
-const labels = computed(() =>
-  options.value.map((text, i) => ({
-    text,
-    style: { transform: `rotate(${(i + 0.5) * segment.value}deg)` },
-  })),
-);
-const ticks = computed(() => options.value.map((_, i) => ({ transform: `rotate(${i * segment.value}deg)` })));
+
+function reset() {
+  window.clearTimeout(timer);
+  spinning.value = false;
+  rotation.value = 0;
+  picked.value = null;
+}
+watch([place, price], reset);
 
 function spin() {
   if (spinning.value || options.value.length < 2) return;
   spinning.value = true;
-  result.value = '';
-  winner.value = -1;
+  picked.value = null;
   const index = Math.floor(Math.random() * options.value.length);
   const current = ((rotation.value % 360) + 360) % 360;
   const target = (360 - (index + 0.5) * segment.value + 360) % 360;
@@ -49,40 +61,51 @@ function spin() {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
     spinning.value = false;
-    winner.value = index;
-    result.value = options.value[index] ?? '';
+    picked.value = options.value[index] ?? null;
   }, 3400);
 }
 onUnmounted(() => window.clearTimeout(timer));
 </script>
 <template>
   <section class="food-wheel">
+    <div class="wheel-filters">
+      <label
+        >位置<select v-model="place" :disabled="spinning">
+          <option value="全部">全部</option>
+          <option v-for="item in FOOD_PLACES" :key="item" :value="item">{{ item }}</option>
+        </select></label
+      >
+      <label
+        >价格<select v-model="price" :disabled="spinning">
+          <option value="全部">全部</option>
+          <option v-for="item in FOOD_PRICES" :key="item" :value="item">{{ item }}</option>
+        </select></label
+      >
+    </div>
     <div class="wheel-stage">
       <div class="wheel-pointer" aria-hidden="true" />
-      <div class="wheel-frame" />
       <div class="wheel" :style="wheelStyle" role="img" aria-label="今天吃什么转盘">
         <div class="wheel-highlight" :style="{ background: highlight }" />
         <div v-for="(tick, i) in ticks" :key="`t${i}`" class="wheel-tick" :style="tick" />
-        <div v-for="(item, i) in labels" :key="`l${i}`" class="wheel-label" :style="item.style">
-          <span :class="{ picked: winner === i }">{{ item.text }}</span>
-        </div>
       </div>
-      <button class="wheel-hub" :disabled="spinning" @click="spin">
+      <button class="wheel-hub" :disabled="spinning || options.length < 2" @click="spin">
         <AppIcon name="food" :size="20" />
       </button>
     </div>
     <div class="wheel-panel">
-      <p class="wheel-eyebrow">今天吃什么</p>
-      <p class="wheel-result" :class="{ active: !!result }">
-        {{ result || (spinning ? '转动中…' : '还没有结果') }}
+      <p class="wheel-result" :class="{ active: !!picked }">
+        {{ picked?.name ?? (spinning ? '转动中…' : options.length ? '还没有结果' : '这个条件下没有店') }}
       </p>
-      <AppButton variant="primary" :disabled="spinning" @click="spin">{{
+      <p v-if="picked" class="wheel-sub">{{ picked.place }} · {{ picked.price }}价</p>
+      <AppButton variant="primary" :disabled="spinning || options.length < 2" @click="spin">{{
         spinning ? '转动中…' : '开始转'
       }}</AppButton>
-      <ul class="wheel-options">
-        <li v-for="(item, i) in options" :key="i" :class="{ picked: winner === i }">{{ item }}</li>
+      <p class="wheel-hint">当前条件 {{ options.length }} 家 · 选项来自「吃什么.xlsx」</p>
+      <ul v-if="options.length" class="wheel-candidates">
+        <li v-for="item in options" :key="item.name" :class="{ picked: item === picked }">
+          {{ item.name }}
+        </li>
       </ul>
-      <p class="wheel-hint">选项暂时是占位内容，后续在选项管理里自定义。</p>
     </div>
   </section>
 </template>
@@ -90,25 +113,37 @@ onUnmounted(() => window.clearTimeout(timer));
 .food-wheel {
   --hairline: rgba(120, 120, 128, 0.18);
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 56px;
-  padding: 24px 0 40px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 4px 0 0;
+  min-height: 0;
+}
+.wheel-filters {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+}
+.wheel-filters label {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wheel-filters select {
+  width: 100%;
 }
 .wheel-stage {
   position: relative;
-  width: 320px;
-  height: 320px;
+  width: 280px;
+  height: 280px;
   display: grid;
   place-items: center;
-}
-.wheel-frame {
-  position: absolute;
-  inset: -14px;
-  border-radius: 50%;
-  border: 1px solid var(--hairline);
-  background: var(--surface);
 }
 .wheel-pointer {
   position: absolute;
@@ -128,6 +163,7 @@ onUnmounted(() => window.clearTimeout(timer));
   border-radius: 50%;
   overflow: hidden;
   background-color: var(--surface);
+  border: 1px solid var(--hairline);
   transition: transform 3.4s cubic-bezier(0.16, 0.66, 0.09, 1);
 }
 .wheel-highlight {
@@ -148,33 +184,11 @@ onUnmounted(() => window.clearTimeout(timer));
   height: 50%;
   background: var(--hairline);
 }
-.wheel-label {
-  position: absolute;
-  inset: 0;
-  transform-origin: 50% 50%;
-}
-.wheel-label span {
-  position: absolute;
-  top: 26px;
-  left: 50%;
-  width: 92px;
-  margin-left: -46px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-align: center;
-  line-height: 1.25;
-  transition: color 0.2s ease;
-}
-.wheel-label span.picked {
-  color: var(--accent);
-}
 .wheel-hub {
   position: relative;
   z-index: 2;
-  width: 62px;
-  height: 62px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   border: 1px solid var(--hairline);
   display: grid;
@@ -182,16 +196,10 @@ onUnmounted(() => window.clearTimeout(timer));
   color: var(--accent);
   background: var(--surface);
   cursor: pointer;
-  transition:
-    transform 0.16s ease,
-    border-color 0.16s ease;
+  transition: transform 0.16s ease;
 }
 .wheel-hub:hover:not(:disabled) {
   transform: scale(1.04);
-  border-color: var(--accent);
-}
-.wheel-hub:active:not(:disabled) {
-  transform: scale(0.98);
 }
 .wheel-hub:disabled {
   cursor: progress;
@@ -200,80 +208,65 @@ onUnmounted(() => window.clearTimeout(timer));
 .wheel-panel {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-  width: 260px;
-}
-.wheel-eyebrow {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
+  align-items: center;
+  gap: 8px;
+  text-align: center;
 }
 .wheel-result {
   margin: 0;
-  min-height: 44px;
-  font-size: 30px;
+  min-height: 40px;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   color: var(--muted);
-  animation: none;
 }
 .wheel-result.active {
   color: var(--text);
-  animation: result-in 0.28s ease;
 }
-@keyframes result-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-.wheel-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.wheel-sub {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.wheel-options li {
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--hairline);
   color: var(--muted);
-  font-size: 12px;
-  transition:
-    color 0.16s ease,
-    border-color 0.16s ease,
-    background 0.16s ease;
-}
-.wheel-options li.picked {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  font-size: 13px;
 }
 .wheel-hint {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.5;
 }
-@media (max-width: 760px) {
-  .wheel-stage {
-    width: 264px;
-    height: 264px;
-  }
-  .wheel-label span {
-    top: 22px;
-    font-size: 12px;
-  }
-  .wheel-panel {
-    width: 100%;
-    align-items: center;
-    text-align: center;
-  }
+.wheel-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  max-height: 132px;
+  min-height: 0;
+  /* A chip cloud reads better without a bar; the wheel spins over it. */
+  scrollbar-width: none;
+  width: 100%;
+  max-width: 460px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.wheel-candidates::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+.wheel-candidates li {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.wheel-candidates li.picked {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 </style>

@@ -66,8 +66,67 @@ pub async fn set_theme(
 fn can_show(caller: &str, target: &str) -> bool {
     matches!(
         (caller, target),
-        ("main", "widget" | "quick-entry") | ("widget", "quick-entry")
+        ("main", "widget" | "quick-entry" | "editor" | "food")
+            | ("widget", "quick-entry" | "editor" | "food")
     )
+}
+
+/// What the editor window should show when it is presented.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorTarget {
+    pub task_id: Option<String>,
+    pub planned_date: Option<String>,
+    pub wishlist: bool,
+}
+
+#[derive(Default)]
+pub struct OpenEditor(pub std::sync::Mutex<Option<EditorTarget>>);
+
+#[tauri::command]
+pub async fn open_task_editor(
+    app: AppHandle,
+    window: WebviewWindow,
+    task_id: Option<String>,
+    planned_date: Option<String>,
+    wishlist: Option<bool>,
+) -> Result<(), AppError> {
+    if !can_show(window.label(), "editor") {
+        return Err(AppError::forbidden());
+    }
+    let target = EditorTarget {
+        task_id,
+        planned_date,
+        wishlist: wishlist.unwrap_or(false),
+    };
+    {
+        let state = app.state::<OpenEditor>();
+        *state.0.lock().map_err(|_| AppError::internal("editor state"))? = Some(target);
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::desktop::present_tool(&app, "editor"))
+        .await
+        .map_err(AppError::internal)?
+}
+
+#[tauri::command]
+pub fn take_editor_target(app: AppHandle) -> Result<Option<EditorTarget>, AppError> {
+    let state = app.state::<OpenEditor>();
+    let value = state
+        .0
+        .lock()
+        .map_err(|_| AppError::internal("editor state"))?
+        .take();
+    Ok(value)
+}
+
+#[tauri::command]
+pub async fn open_food_window(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    if !can_show(window.label(), "food") {
+        return Err(AppError::forbidden());
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::desktop::present_tool(&app, "food"))
+        .await
+        .map_err(AppError::internal)?
 }
 
 #[tauri::command]
@@ -95,7 +154,7 @@ pub async fn hide_current_window(app: AppHandle, window: WebviewWindow) -> Resul
         "widget" => tauri::async_runtime::spawn_blocking(move || crate::desktop::hide_widget(&app))
             .await
             .map_err(AppError::internal)?,
-        "quick-entry" => window.hide().map_err(AppError::internal),
+        "quick-entry" | "editor" | "food" => window.hide().map_err(AppError::internal),
         _ => Err(AppError::forbidden()),
     }
 }

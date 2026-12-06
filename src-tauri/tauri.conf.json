@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TaskDock",
-  "version": "1.2.10",
+  "version": "1.3.0",
   "identifier": "com.taskdock.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -28,8 +28,8 @@
         "create": false,
         "skipTaskbar": true,
         "title": "TaskDock · 悬浮任务",
-        "width": 180,
-        "height": 240,
+        "width": 300,
+        "height": 520,
         "minWidth": 160,
         "minHeight": 120,
         "center": true,
@@ -37,7 +37,7 @@
         "resizable": true,
         "maximizable": false,
         "backgroundColor": "#fafafc",
-        "maxWidth": 600,
+        "maxWidth": 900,
         "maxHeight": 800,
         "decorations": false
       },
@@ -54,18 +54,61 @@
         "resizable": true,
         "maximizable": false,
         "backgroundColor": "#fafafc"
+      },
+      {
+        "label": "editor",
+        "create": false,
+        "title": "TaskDock · 任务",
+        "width": 520,
+        "height": 720,
+        "minWidth": 420,
+        "minHeight": 460,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "maximizable": false,
+        "backgroundColor": "#fafafc"
+      },
+      {
+        "label": "food",
+        "create": false,
+        "title": "TaskDock · 今天吃什么",
+        "width": 620,
+        "height": 680,
+        "minWidth": 460,
+        "minHeight": 520,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "maximizable": false,
+        "backgroundColor": "#fafafc"
       }
     ],
     "security": {
-      "capabilities": ["shared", "main", "widget", "quick-entry", "widget-lock"],
+      "capabilities": [
+        "shared",
+        "main",
+        "widget",
+        "quick-entry",
+        "widget-lock",
+        "editor",
+        "food"
+      ],
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'",
       "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost http://127.0.0.1:1420 ws://127.0.0.1:1420; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "shortDescription": "TaskDock 本地桌面待办工具",
     "publisher": "TaskDock",
     "category": "Productivity",
@@ -78,7 +121,10 @@
       },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"],
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
         "displayLanguageSelector": false,
         "compression": "lzma",
         "installerIcon": "icons/icon.ico",
@@ -94,7 +140,9 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://github.com/ikunyu/TaskDock/releases/latest/download/latest.json"],
+      "endpoints": [
+        "https://github.com/ikunyu/TaskDock/releases/latest/download/latest.json"
+      ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhDMzAzODg4OEIzQzVDMkIKUldRclhEeUxpRGd3ak5IMmJMTjNzY1NCellyL3FRUkJHRG84cDJ6RWlrVXBpM2loUWh5NjBFUncK",
       "requireSignedVersion": true,
       "windows": {

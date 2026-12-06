@@ -2,7 +2,13 @@
 import { onMounted, onUnmounted, ref, useId } from 'vue';
 import AppButton from './AppButton.vue';
 import AppIcon from './AppIcon.vue';
-const props = defineProps<{ title: string; drawer?: boolean; busy?: boolean }>();
+const props = defineProps<{
+  title: string;
+  drawer?: boolean;
+  busy?: boolean;
+  bare?: boolean;
+  header?: boolean;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const headingId = useId();
 const panel = ref<HTMLElement>();
@@ -52,7 +58,7 @@ function keydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', keydown);
   previous = document.activeElement;
-  panel.value?.querySelector<HTMLElement>('button')?.focus();
+  if (!props.bare) panel.value?.querySelector<HTMLElement>('button')?.focus();
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', keydown);
@@ -60,7 +66,30 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <Teleport to="body">
+  <div v-if="bare" class="dialog-bare">
+    <section
+      ref="panel"
+      tabindex="-1"
+      data-taskdock-dialog
+      class="dialog-panel dialog-bare-panel"
+      role="dialog"
+      aria-modal="false"
+      :aria-labelledby="headingId"
+    >
+      <header v-if="header !== false" class="section-heading dialog-heading">
+        <h2 :id="headingId">{{ title }}</h2>
+        <AppButton
+          variant="ghost"
+          :disabled="busy"
+          :aria-label="`关闭${title}`"
+          @click="emit('close')"
+          ><AppIcon name="close"
+        /></AppButton>
+      </header>
+      <slot />
+    </section>
+  </div>
+  <Teleport v-else to="body">
     <div
       class="dialog-backdrop"
       :class="{ 'drawer-backdrop': drawer }"

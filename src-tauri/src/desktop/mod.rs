@@ -1,4 +1,4 @@
-mod commands;
+﻿mod commands;
 pub mod geometry;
 pub(crate) mod lock_control;
 mod native;
@@ -8,7 +8,7 @@ pub mod settings;
 mod tests;
 pub use commands::*;
 pub use runtime::shortcut_pressed as runtime_shortcut;
-pub use runtime::{initialize, install_tray, present, shutdown, window_event, DesktopRuntime};
+pub use runtime::{initialize, install_tray, present, present_tool, shutdown, window_event, DesktopRuntime};
 pub(crate) use runtime::{prepare_update, reload_after_restore};
 mod shortcut;
 pub(crate) mod theme;

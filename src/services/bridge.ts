@@ -17,7 +17,7 @@ import {
 
 export const nativeMode = isTauri();
 let preview: BootstrapSnapshot = {
-  appVersion: '1.2.10',
+  appVersion: '1.3.0',
   schemaVersion: 0,
   desktop: defaultDesktopSettings(),
   theme: 'system',
@@ -96,6 +96,31 @@ export const bridge = {
   async showWindow(label: 'widget' | 'quick-entry'): Promise<void> {
     if (nativeMode) await invoke('show_window', { label });
     else window.open(`/?window=${label}`, '_blank', 'noopener,noreferrer');
+  },
+  async openTaskEditor(target: {
+    taskId?: string | null;
+    plannedDate?: string | null;
+    wishlist?: boolean;
+  }): Promise<void> {
+    if (nativeMode)
+      await invoke('open_task_editor', {
+        taskId: target.taskId ?? null,
+        plannedDate: target.plannedDate ?? null,
+        wishlist: target.wishlist ?? false,
+      });
+    else window.open('/?window=editor', '_blank', 'noopener,noreferrer');
+  },
+  async openFoodWindow(): Promise<void> {
+    if (nativeMode) await invoke('open_food_window');
+    else window.open('/?window=food', '_blank', 'noopener,noreferrer');
+  },
+  async editorTarget(): Promise<{
+    taskId: string | null;
+    plannedDate: string | null;
+    wishlist: boolean;
+  } | null> {
+    if (!nativeMode) return null;
+    return invoke('take_editor_target');
   },
   async hideCurrent(): Promise<void> {
     if (nativeMode) await invoke('hide_current_window');

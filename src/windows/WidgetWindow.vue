@@ -1,16 +1,20 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
 import AppButton from '../components/AppButton.vue';
 import TaskList from '../components/TaskList.vue';
+import type { Task } from '../task-types';
 import { bridge } from '../services/bridge';
 import { useAppStore } from '../stores/app';
 import { useTasksStore } from '../stores/tasks';
 import { widgetTasks, isTimedOut } from '../domain/tasks';
 const app = useAppStore(),
   store = useTasksStore();
-const expanded = ref(false);
+const expanded = ref(true);
 const locking = ref(false);
+// The widget is the workspace: tasks are listed here, while creating, editing
+// and the food wheel open their own windows.
+const view = ref<'tasks' | 'wish' | 'done'>('tasks');
 const fontStyle = computed(() => {
   const fonts = app.desktop;
   return {
@@ -49,7 +53,9 @@ async function syncLockBounds() {
     return true;
   } catch (error) {
     lockBoundsKey = '';
-    if (!disposed) app.fail(error);
+    // A rejected overlay rectangle must not raise a global banner: doing so
+    // re-triggers layout and can loop. The lock button simply stays inactive.
+    console.warn('[TaskDock] widget lock bounds rejected', error);
     return false;
   }
 }
@@ -90,7 +96,7 @@ async function syncLayout() {
   )
     return;
   const mode = expanded.value;
-  const root = surface.value,
+  const root = surface.value.querySelector<HTMLElement>('.widget-card') ?? surface.value,
     top = header.value,
     body = content.value,
     probe = textProbe.value;
@@ -143,35 +149,38 @@ async function syncLayout() {
       ),
     );
   }
-  // Both modes include every visible control. Tabs remain visible in compact mode.
-  const banners = Array.from(root.parentElement?.children ?? [])
-    .filter((element) => element !== root)
-    .reduce((sum, element) => sum + outerHeight(element), 0);
-  const controls = Array.from(root.children)
-    .filter((element) => {
-      if (element === panel) return false;
-      const position = getComputedStyle(element).position;
-      return position !== 'absolute' && position !== 'fixed';
-    })
-    .reduce((sum, element) => sum + outerHeight(element), 0);
-  const panelSpacing =
-    number(panelCss.marginTop) +
-    number(panelCss.marginBottom) +
-    number(panelCss.paddingTop) +
-    number(panelCss.paddingBottom) +
-    number(panelCss.borderTopWidth) +
-    number(panelCss.borderBottomWidth);
-  const fixedHeight =
-    banners + controls + panelSpacing + number(css.paddingTop) + number(css.paddingBottom);
-  // Both modes size to the real content. The ceiling only stops a long list from
-  // growing past the screen work area; it is not a fixed window height.
-  const workArea = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
-  const limit = Math.min(mode ? 800 : 600, Math.max(workArea, Math.ceil(fixedHeight + 24)));
-  lastHeight = Math.min(
-    limit,
-    Math.max(mode ? 120 : 72, Math.ceil(fixedHeight + body.scrollHeight + 2)),
-  );
-  const key = mode ? `expanded:${lastHeight}` : `${lastWidth}:${lastHeight}`;
+  if (mode) {
+    // Opened workspace: one fixed column, so the native window keeps a stable
+    // size instead of tracking the measured content.
+    lastWidth = 320;
+    lastHeight = 520;
+  } else {
+    // Compact mode keeps sizing itself to the real content. The ceiling only stops
+    // a long list from growing past the screen work area.
+    const banners = Array.from(root.parentElement?.children ?? [])
+      .filter((element) => element !== root)
+      .reduce((sum, element) => sum + outerHeight(element), 0);
+    const controls = Array.from(root.children)
+      .filter((element) => {
+        if (element === panel) return false;
+        const position = getComputedStyle(element).position;
+        return position !== 'absolute' && position !== 'fixed';
+      })
+      .reduce((sum, element) => sum + outerHeight(element), 0);
+    const panelSpacing =
+      number(panelCss.marginTop) +
+      number(panelCss.marginBottom) +
+      number(panelCss.paddingTop) +
+      number(panelCss.paddingBottom) +
+      number(panelCss.borderTopWidth) +
+      number(panelCss.borderBottomWidth);
+    const fixedHeight =
+      banners + controls + panelSpacing + number(css.paddingTop) + number(css.paddingBottom);
+    const workArea = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
+    const limit = Math.min(600, Math.max(workArea, Math.ceil(fixedHeight + 24)));
+    lastHeight = Math.min(limit, Math.max(72, Math.ceil(fixedHeight + body.scrollHeight + 2)));
+  }
+  const key = mode ? `expanded:${lastWidth}:${lastHeight}` : `${lastWidth}:${lastHeight}`;
   if (key === requestedKey) return;
   // Anti-flap: when a native resize feeds back into the measurement, some
   // environments alternate between two neighbouring sizes forever. Keep the size
@@ -184,7 +193,6 @@ async function syncLayout() {
       Math.abs(lastHeight - appliedHeight) < 3 ||
       (lastHeight === previousHeight && lastHeight !== appliedHeight && stamp - appliedAt < 2000);
     const widthNoise =
-      mode ||
       Math.abs(lastWidth - appliedWidth) < 3 ||
       (lastWidth === previousWidth && lastWidth !== appliedWidth && stamp - appliedAt < 2000);
     if (heightNoise && widthNoise) {
@@ -219,6 +227,7 @@ async function syncLayout() {
 watch(
   [
     expanded,
+    view,
     visibleTasks,
     fontStyle,
     () => store.ready,
@@ -255,9 +264,35 @@ const date = computed(() =>
     weekday: 'short',
   }),
 );
-async function openQuick() {
+const tabs = [
+  { id: 'tasks', title: '任务' },
+  { id: 'wish', title: '心愿' },
+  { id: 'done', title: '已完成' },
+] as const;
+function tabCount(id: (typeof tabs)[number]['id']) {
+  if (id === 'tasks') return store.view('today').length + store.view('plan').length;
+  return store.view(id === 'wish' ? 'inbox' : 'done').length;
+}
+async function openTask(task: Task) {
   try {
-    await bridge.showWindow('quick-entry');
+    await bridge.openTaskEditor({ taskId: task.id });
+  } catch (error) {
+    app.fail(error);
+  }
+}
+async function addTask() {
+  try {
+    await bridge.openTaskEditor({
+      plannedDate: view.value === 'wish' ? null : store.today,
+      wishlist: view.value === 'wish',
+    });
+  } catch (error) {
+    app.fail(error);
+  }
+}
+async function openFood() {
+  try {
+    await bridge.openFoodWindow();
   } catch (error) {
     app.fail(error);
   }
@@ -291,98 +326,189 @@ function resize(event: MouseEvent) {
 <template>
   <main
     ref="surface"
-    class="widget-layout"
+    class="widget-layout widget-shell"
     :class="{ 'widget-collapsed': !expanded }"
     :style="fontStyle"
   >
-    <header ref="header" class="widget-header" @mousedown="drag">
-      <span class="mini-brand"><span v-if="expanded" class="brand-mark tiny">✓</span>任务</span>
-      <div v-if="expanded" class="widget-header-actions">
-        <span v-if="expanded" class="muted small widget-date">{{ date }}</span
-        ><AppButton
-          v-if="expanded"
-          variant="ghost"
-          :disabled="store.refreshing"
-          aria-label="刷新任务"
-          @click="store.refresh()"
-          >↻</AppButton
-        >
-        <AppButton
-          v-if="expanded"
-          variant="ghost"
-          aria-label="隐藏悬浮窗"
-          @click="windowAction('hide')"
-          >×</AppButton
-        >
-      </div>
-      <div class="widget-header-controls">
-        <AppButton
-          variant="ghost"
-          class="widget-lock"
-          :aria-label="app.desktop.widgetLocked ? '解锁悬浮窗' : '锁定悬浮窗'"
-          :title="app.desktop.widgetLocked ? '点击解锁悬浮窗' : '锁定后鼠标穿透，再点锁形按钮解锁'"
-          :aria-pressed="app.desktop.widgetLocked"
-          :disabled="locking || store.busy || app.busy"
-          @click="windowAction(app.desktop.widgetLocked ? 'unlock' : 'lock')"
-          ><AppIcon :name="app.desktop.widgetLocked ? 'lock' : 'unlock'" :size="14"
-        /></AppButton>
-        <AppButton
-          variant="ghost"
-          class="widget-expand"
-          :aria-expanded="expanded"
-          aria-controls="widget-task-panel"
+    <section class="widget-card">
+      <header ref="header" class="widget-header" @mousedown="drag">
+        <span class="mini-brand"><span v-if="expanded" class="brand-mark tiny">✓</span>任务</span>
+        <div v-if="expanded" class="widget-header-actions">
+          <span class="muted small widget-date">{{ date }}</span
+          ><AppButton
+            variant="ghost"
+            :disabled="store.refreshing"
+            aria-label="刷新任务"
+            @click="store.refresh()"
+            >↻</AppButton
+          >
+          <AppButton variant="ghost" aria-label="隐藏悬浮窗" @click="windowAction('hide')">
+            ×
+          </AppButton>
+        </div>
+        <div class="widget-header-controls">
+          <AppButton
+            variant="ghost"
+            class="widget-lock"
+            :aria-label="app.desktop.widgetLocked ? '解锁悬浮窗' : '锁定悬浮窗'"
+            :title="app.desktop.widgetLocked ? '点击解锁悬浮窗' : '锁定后鼠标穿透，再点锁形按钮解锁'"
+            :aria-pressed="app.desktop.widgetLocked"
+            :disabled="locking || store.busy || app.busy"
+            @click="windowAction(app.desktop.widgetLocked ? 'unlock' : 'lock')"
+            ><AppIcon :name="app.desktop.widgetLocked ? 'lock' : 'unlock'" :size="14"
+          /></AppButton>
+          <AppButton
+            variant="ghost"
+            class="widget-expand"
+            :aria-expanded="expanded"
+            aria-controls="widget-task-panel"
+            :disabled="store.busy"
+            @click="expanded = !expanded"
+            >{{ expanded ? '收起' : '展开' }}</AppButton
+          >
+        </div>
+      </header>
+      <nav v-if="expanded" class="widget-tabs" aria-label="任务视图">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          :aria-pressed="view === tab.id"
           :disabled="store.busy"
-          @click="expanded = !expanded"
-          >{{ expanded ? '收起' : '展开' }}</AppButton
+          @click="view = tab.id"
         >
+          {{ tab.title }}<span v-if="tabCount(tab.id)">{{ tabCount(tab.id) }}</span>
+        </button>
+      </nav>
+      <div v-if="expanded && view === 'tasks' && todayTasks.length" class="widget-summary">
+        <span>今日完成 {{ completed }}/{{ todayTasks.length }}</span
+        ><span class="muted">{{ Math.round((completed / todayTasks.length) * 100) }}%</span>
       </div>
-    </header>
-    <div v-if="expanded && todayTasks.length" class="widget-summary">
-      <span>今日完成 {{ completed }}/{{ todayTasks.length }}</span
-      ><span class="muted">{{ Math.round((completed / todayTasks.length) * 100) }}%</span>
-    </div>
-    <progress
-      v-if="expanded && todayTasks.length"
-      class="widget-progress"
-      :value="completed"
-      :max="todayTasks.length"
-      aria-label="今日完成进度"
-    />
-    <div
-      id="widget-task-panel"
-      class="widget-scroll"
-      :class="{ 'has-tasks': visibleTasks.length }"
-      role="region"
-      aria-label="悬浮任务"
-      tabindex="0"
-    >
-      <div ref="content" class="widget-content">
-        <p v-if="!store.ready" class="muted small">正在读取任务…</p>
-        <template v-else>
-          <section v-if="todayTasks.length" class="widget-group" aria-label="今日">
-            <h2 class="widget-group-heading">
-              <span class="widget-group-title">今日</span>
-            </h2>
-            <TaskList :tasks="todayTasks" compact :minimal="!expanded" :inline-date="expanded" />
-          </section>
-          <section v-if="futureTasks.length" class="widget-group" aria-label="未来">
-            <h2 class="widget-group-heading">
-              <span class="widget-group-title">未来</span>
-            </h2>
-            <TaskList :tasks="futureTasks" compact :minimal="!expanded" :inline-date="expanded" />
-          </section>
-        </template>
+      <progress
+        v-if="expanded && view === 'tasks' && todayTasks.length"
+        class="widget-progress"
+        :value="completed"
+        :max="todayTasks.length"
+        aria-label="今日完成进度"
+      />
+      <div
+        id="widget-task-panel"
+        class="widget-scroll"
+        :class="{ 'has-tasks': visibleTasks.length }"
+        role="region"
+        aria-label="悬浮任务"
+        tabindex="0"
+      >
+        <div ref="content" class="widget-content">
+          <p v-if="!store.ready" class="muted small">正在读取任务…</p>
+          <p v-else-if="!store.ready" class="muted small">正在读取任务…</p>
+          <template v-else-if="view === 'tasks'">
+            <section v-if="todayTasks.length" class="widget-group" aria-label="今日">
+              <h2 class="widget-group-heading">
+                <span class="widget-group-title">今日</span>
+              </h2>
+              <TaskList
+                :tasks="todayTasks"
+                compact
+                :minimal="!expanded"
+                :inline-date="expanded"
+                @open="openTask"
+              />
+            </section>
+            <section v-if="futureTasks.length" class="widget-group" aria-label="未来">
+              <h2 class="widget-group-heading">
+                <span class="widget-group-title">未来</span>
+              </h2>
+              <TaskList
+                :tasks="futureTasks"
+                compact
+                :minimal="!expanded"
+                :inline-date="expanded"
+                @open="openTask"
+              />
+            </section>
+            <p v-if="!todayTasks.length && !futureTasks.length" class="widget-empty-simple">
+              还没有任务
+            </p>
+          </template>
+          <template v-else>
+            <p v-if="!tabCount(view)" class="widget-empty-simple">
+              {{ view === 'done' ? '还没有完成的任务' : '这里还没有任务' }}
+            </p>
+            <TaskList
+              v-else
+              :tasks="store.view(view === 'wish' ? 'inbox' : 'done')"
+              compact
+              :minimal="!expanded"
+              :inline-date="expanded"
+              @open="openTask"
+            />
+          </template>
+        </div>
       </div>
-    </div>
-    <AppButton v-if="expanded" class="widget-add" @click="openQuick"
-      ><AppIcon name="plus" :size="17" />快速添加任务</AppButton
-    >
-    <button
-      v-if="expanded"
-      class="widget-resize"
-      aria-label="调整悬浮窗大小"
-      @mousedown.prevent.stop="resize"
-    />
-    <span ref="textProbe" class="widget-text-probe" aria-hidden="true" />
+      <div v-if="expanded" class="widget-footer">
+        <AppButton variant="primary" :disabled="!store.ready" @click="addTask"
+          ><AppIcon name="plus" :size="16" />新建</AppButton
+        >
+        <AppButton :disabled="!store.ready" @click="openFood">吃什么</AppButton>
+      </div>
+      <button
+        v-if="expanded"
+        class="widget-resize"
+        aria-label="调整悬浮窗大小"
+        @mousedown.prevent.stop="resize"
+      />
+      <span ref="textProbe" class="widget-text-probe" aria-hidden="true" />
+    </section>
   </main>
 </template>
+<style scoped>
+.widget-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.widget-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+.widget-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px 10px;
+  border-bottom: 1px solid rgba(120, 120, 128, 0.14);
+}
+.widget-tabs button {
+  flex: 1 1 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.widget-tabs button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.widget-tabs button span {
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+.widget-card :deep(.widget-scroll) {
+  padding-top: 10px;
+}
+.widget-footer {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+.widget-footer > * {
+  flex: 1 1 0;
+}
+</style>

@@ -108,7 +108,7 @@ pub fn set_widget_layout(
     height: f64,
 ) -> Result<(), AppError> {
     if !width.is_finite()
-        || !(120.0..=480.0).contains(&width)
+        || !(120.0..=900.0).contains(&width)
         || !height.is_finite()
         // The expanded window already allows 800 logical pixels of height and
         // its content is now sized from the real task list, so a taller request
@@ -131,7 +131,7 @@ pub fn set_widget_layout(
         let scale = w.scale_factor().map_err(internal)?;
         let size = w.inner_size().map_err(internal)?;
         previous.expanded_size = (
-            (size.width as f64 / scale).clamp(160.0, 600.0),
+            (size.width as f64 / scale).clamp(160.0, 900.0),
             (size.height as f64 / scale).clamp(120.0, 800.0),
         );
     }
@@ -139,8 +139,8 @@ pub fn set_widget_layout(
     next.expanded = expanded;
     next.compact_size = (width, height);
     if expanded {
-        // Fit content height without changing the current/user-selected width.
-        next.expanded_size.1 = height.clamp(120.0, 800.0);
+        // The workspace asks for its own width (card only, or card plus the side panel) and a content height.
+        next.expanded_size = (width.clamp(160.0, 900.0), height.clamp(120.0, 800.0));
     }
     let safe = if expanded {
         let p = Placement {
@@ -379,6 +379,21 @@ fn capture(app: &AppHandle) -> Result<(), AppError> {
     service(app)
         .with_database(|db| db.save_placements(&placements))
         .map_err(AppError::service)
+}
+/// Transient tool windows (task editor, food wheel) are centred and focused
+/// instead of restoring a saved placement: they are opened on demand.
+pub fn present_tool(app: &AppHandle, label: &str) -> Result<(), AppError> {
+    if !matches!(label, "editor" | "food") {
+        return Err(AppError::forbidden());
+    }
+    let w = app
+        .get_webview_window(label)
+        .ok_or_else(|| internal("configured window missing"))?;
+    let _ = w.center();
+    w.unminimize().map_err(internal)?;
+    w.show().map_err(internal)?;
+    w.set_focus().map_err(internal)?;
+    Ok(())
 }
 pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     if !matches!(label, "main" | "widget" | "quick-entry") {
@@ -757,8 +772,14 @@ pub fn initialize(app: AppHandle, background: bool) {
             s.autostart_enabled = app.autolaunch().is_enabled().ok();
         }
         let _ = app.emit("taskdock://desktop-status", status(&app));
+        // The widget is the workspace now. A normal launch shows it (when the user
+        // has it enabled) instead of opening the old management window.
+        let start_on_widget = service(&app)
+            .settings()
+            .map(|s| s.desktop.widget_visible)
+            .unwrap_or(false);
         if !background {
-            let _ = present(&app, "main");
+            let _ = present(&app, if start_on_widget { "widget" } else { "main" });
         }
         let mut last = Vec::new();
         let mut layout = areas(&app).unwrap_or_default();
@@ -875,7 +896,7 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
         menu::{Menu, MenuItem},
         tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     };
-    let main = MenuItem::with_id(app, "main", "打开主窗口", true, None::<&str>)?;
+    let main = MenuItem::with_id(app, "main", "打开工作台", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quick", "快速添加任务", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", "显示/隐藏悬浮窗", true, None::<&str>)?;
     let unlock = MenuItem::with_id(app, "unlock-widget", "解锁悬浮窗", true, None::<&str>)?;
@@ -888,7 +909,7 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "main" => {
-                let _ = present(app, "main");
+                let _ = present(app, "widget");
             }
             "quick" => {
                 let _ = present(app, "quick-entry");

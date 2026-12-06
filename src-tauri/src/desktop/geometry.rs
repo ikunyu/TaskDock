@@ -71,7 +71,8 @@ pub fn fit(label: &str, saved: Option<&Placement>, areas: &[WorkArea]) -> Option
         .or_else(|| areas.first())?;
     let (dw, dh, minw, minh) = defaults(label);
     let (maxw, maxh) = if label == "widget" {
-        (600.0, 800.0)
+        // The widget is the workspace: it widens when the edit / food panel opens.
+        (900.0, 800.0)
     } else {
         (10000.0, 10000.0)
     };

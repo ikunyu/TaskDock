@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "editor",
+  "description": "Task editor window: create, edit and close itself",
+  "local": true,
+  "windows": [
+    "editor"
+  ],
+  "permissions": [
+    "foundation-show",
+    "foundation-hide",
+    "tasks-status",
+    "tasks-create",
+    "tasks-edit",
+    "schedule-edit",
+    "desktop-widget",
+    "desktop-tool-windows",
+    "desktop-editor-target"
+  ]
+}

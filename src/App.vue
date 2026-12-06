@@ -6,6 +6,8 @@ import { nativeMode, windowLabel } from './services/bridge';
 import MainWindow from './windows/MainWindow.vue';
 import WidgetWindow from './windows/WidgetWindow.vue';
 import QuickEntryWindow from './windows/QuickEntryWindow.vue';
+import EditorWindow from './windows/EditorWindow.vue';
+import FoodWindow from './windows/FoodWindow.vue';
 import AppButton from './components/AppButton.vue';
 import { useTasksStore } from './stores/tasks';
 import { useUpdatesStore } from './stores/updates';
@@ -107,6 +109,8 @@ onUnmounted(() => {
     </div>
     <MainWindow v-if="label === 'main'" :key="restoredEpoch" />
     <WidgetWindow v-else-if="label === 'widget'" :key="restoredEpoch" />
+    <EditorWindow v-else-if="label === 'editor'" :key="restoredEpoch" />
+    <FoodWindow v-else-if="label === 'food'" :key="restoredEpoch" />
     <QuickEntryWindow v-else :key="restoredEpoch" />
   </div>
 </template>

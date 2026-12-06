@@ -317,3 +317,31 @@ html[data-window='widget'] #app {
 .window-widget .mini-brand {
   gap: 5px;
 }
+
+
+/* Tool windows draw no scrollbar at all: the native bar (track, arrow buttons
+   and gutter) is noisy in a full-window form. Scrolling stays available with
+   wheel, trackpad and keyboard; the layout itself never needs a document bar. */
+html[data-window='editor'] *::-webkit-scrollbar,
+html[data-window='food'] .wheel-candidates::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+html[data-window='editor'] body {
+  overflow: hidden;
+}
+
+.editor-frame .task-form,
+.food-window .wheel-candidates {
+  scrollbar-width: none;
+}
+
+
+/* The clipped scrollbar strip reveals the page background; match the surface so
+   it reads as part of the form instead of a grey gutter. */
+html[data-window='editor'] body,
+html[data-window='food'] body {
+  background: var(--surface);
+}

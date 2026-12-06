@@ -14,3 +14,13 @@ commands.allow=["widget_window_action","set_widget_layout","lock_widget","unlock
 identifier="desktop-widget-unlock"
 description="Only unlock the widget and announce the button control ready"
 commands.allow=["unlock_widget","widget_lock_control_ready"]
+
+[[permission]]
+identifier="desktop-tool-windows"
+description="Open the task editor and food wheel windows; Rust validates the caller"
+commands.allow=["open_task_editor","open_food_window"]
+
+[[permission]]
+identifier="desktop-editor-target"
+description="The task editor window reads the pending target it was opened with"
+commands.allow=["take_editor_target"]

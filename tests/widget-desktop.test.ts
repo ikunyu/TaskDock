@@ -44,7 +44,7 @@ describe('widget native interaction boundaries', () => {
     expect(api.widgetAction).toHaveBeenCalledWith('drag');
   });
   it('does not drag while using header buttons or non-left buttons', async () => {
-    await wrapper.get('.widget-expand').trigger('click');
+    // The workspace opens expanded, so the header actions are already mounted.
     wrapper
       .get('button[aria-label="刷新任务"]')
       .element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
@@ -54,7 +54,6 @@ describe('widget native interaction boundaries', () => {
     expect(api.widgetAction).not.toHaveBeenCalled();
   });
   it('bounds native hide and resize actions to the explicit handles', async () => {
-    await wrapper.get('.widget-expand').trigger('click');
     wrapper
       .get('button[aria-label="调整悬浮窗大小"]')
       .element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));

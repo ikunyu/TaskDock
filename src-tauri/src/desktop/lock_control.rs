@@ -22,10 +22,12 @@ impl Bounds {
         [self.x, self.y, self.width, self.height]
             .iter()
             .all(|v| v.is_finite())
-            && (0.0..=600.0).contains(&self.x)
+            // The widget is now a workspace that can widen for a side panel, and
+            // the lock button keeps its own size, so accept the whole window range.
+            && (0.0..=900.0).contains(&self.x)
             && (0.0..=800.0).contains(&self.y)
-            && (16.0..=32.0).contains(&self.width)
-            && (16.0..=32.0).contains(&self.height)
+            && (8.0..=80.0).contains(&self.width)
+            && (8.0..=80.0).contains(&self.height)
     }
 }
 #[derive(Default)]

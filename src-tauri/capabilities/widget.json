@@ -1,8 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "widget",
-  "description": "Widget may show quick entry and hide itself; Rust additionally validates targets",
+  "description": "The workspace widget reads tasks, toggles completion and opens the editor / food windows; editing itself happens in those windows",
   "local": true,
-  "windows": ["widget"],
-  "permissions": ["foundation-show", "foundation-hide", "tasks-status", "desktop-widget"]
+  "windows": [
+    "widget"
+  ],
+  "permissions": [
+    "foundation-show",
+    "foundation-hide",
+    "tasks-status",
+    "desktop-widget",
+    "desktop-tool-windows"
+  ]
 }

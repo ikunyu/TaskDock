@@ -69,6 +69,7 @@ pub fn run() {
             app.manage(desktop::DesktopRuntime::default());
             desktop::lock_control::initialize(app.handle());
             app.manage(schedule::OpenTask::default());
+    app.manage(commands::OpenEditor::default());
             app.manage(updates::UpdateRuntime::default());
             for config in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app, config)?
@@ -103,6 +104,9 @@ pub fn run() {
             updates::install_update,
             commands::set_theme,
             commands::show_window,
+        commands::open_task_editor,
+        commands::take_editor_target,
+        commands::open_food_window,
             commands::hide_current_window,
             commands::report_frontend_error,
             task_commands::tasks_snapshot,
