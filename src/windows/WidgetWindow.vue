@@ -163,10 +163,36 @@ async function syncLayout() {
     );
   }
   if (mode) {
-    // Opened workspace: one fixed column, so the native window keeps a stable
-    // size instead of tracking the measured content.
+    // Opened workspace: fixed column width, height follows the real content so a
+    // short list does not leave a tall empty card. The ceiling keeps long lists
+    // scrolling instead of growing past the work area.
     lastWidth = 360;
-    lastHeight = 520;
+    const bannersOpen = Array.from(root.parentElement?.children ?? [])
+      .filter((element) => element !== root)
+      .reduce((sum, element) => sum + outerHeight(element), 0);
+    const controlsOpen = Array.from(root.children)
+      .filter((element) => {
+        if (element === panel) return false;
+        const position = getComputedStyle(element).position;
+        return position !== 'absolute' && position !== 'fixed';
+      })
+      .reduce((sum, element) => sum + outerHeight(element), 0);
+    const spacingOpen =
+      number(panelCss.marginTop) +
+      number(panelCss.marginBottom) +
+      number(panelCss.paddingTop) +
+      number(panelCss.paddingBottom) +
+      number(panelCss.borderTopWidth) +
+      number(panelCss.borderBottomWidth);
+    const fixedOpen =
+      bannersOpen +
+      controlsOpen +
+      spacingOpen +
+      number(css.paddingTop) +
+      number(css.paddingBottom);
+    const workAreaOpen = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
+    const limitOpen = Math.max(260, Math.min(760, workAreaOpen));
+    lastHeight = Math.min(limitOpen, Math.max(220, Math.ceil(fixedOpen + body.scrollHeight + 2)));
   } else {
     // Compact mode keeps sizing itself to the real content. The ceiling only stops
     // a long list from growing past the screen work area.
@@ -323,7 +349,7 @@ async function windowAction(action: 'drag' | 'resize' | 'hide' | 'lock' | 'unloc
   if (changesLock && locking.value) return;
   if (changesLock) locking.value = true;
   try {
-    if (changesLock && (await syncLockBounds()) === false) return;
+    if (changesLock) await syncLockBounds();
     await bridge.widgetAction(action);
   } catch (error) {
     app.fail(error);
