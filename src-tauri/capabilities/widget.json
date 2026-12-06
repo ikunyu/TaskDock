@@ -11,6 +11,7 @@
     "foundation-hide",
     "tasks-status",
     "desktop-widget",
-    "desktop-tool-windows"
+    "desktop-tool-windows",
+    "tasks-purge"
   ]
 }

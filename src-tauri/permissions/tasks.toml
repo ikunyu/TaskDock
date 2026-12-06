@@ -22,3 +22,8 @@ commands.allow = ["update_task", "save_category", "delete_category", "purge_task
 identifier = "schedule-edit"
 description = "Main-window reminder actions and notification task navigation"
 commands.allow = ["reminder_action", "take_notification_task"]
+
+[[permission]]
+identifier = "tasks-purge"
+description = "Permanent deletion with explicit confirmation; callers restricted in Rust"
+commands.allow = ["purge_task"]

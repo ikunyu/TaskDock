@@ -41,11 +41,14 @@ async function syncLockBounds() {
   if (!rect.width || !rect.height) return;
   // Whole pixels only: fractional layout positions flip between two values and
   // would keep repositioning the lock overlay, which reads as jitter.
+  // A little slack around the icon: the overlay is the only clickable target
+  // while the widget is locked, so a 22px exact box is easy to miss.
+  const pad = 4;
   const bounds = {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
+    x: Math.round(rect.x - pad),
+    y: Math.round(rect.y - pad),
+    width: Math.round(rect.width + pad * 2),
+    height: Math.round(rect.height + pad * 2),
   };
   const key = JSON.stringify(bounds);
   if (key === lockBoundsKey) return true;

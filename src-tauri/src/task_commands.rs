@@ -116,7 +116,7 @@ pub async fn purge_task(
     expected_version: i64,
     confirmed: bool,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "editor"])?;
+    authorize(&window, &["main", "editor", "widget"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {
