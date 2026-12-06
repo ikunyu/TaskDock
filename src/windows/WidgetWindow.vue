@@ -17,6 +17,16 @@ const locking = ref(false);
 const view = ref<'tasks' | 'wish' | 'done'>('tasks');
 // The 编辑 button acts on the task you last opened, or the first one on screen.
 const selected = ref<Task | null>(null);
+// The blue row is only a short confirmation of what was clicked, not a state.
+const highlight = ref<string | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+function flash(taskId: string) {
+  highlight.value = taskId;
+  clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    highlight.value = null;
+  }, 1200);
+}
 const fontStyle = computed(() => {
   const fonts = app.desktop;
   return {
@@ -281,6 +291,7 @@ function tabCount(id: (typeof tabs)[number]['id']) {
 async function openTask(task: Task) {
   try {
     selected.value = task;
+    flash(task.id);
     await bridge.openTaskEditor({ taskId: task.id });
   } catch (error) {
     app.fail(error);
@@ -437,7 +448,7 @@ function resize(event: MouseEvent) {
                 compact
                 :minimal="!expanded"
                 :inline-date="expanded"
-                :selected-id="selected?.id ?? null"
+                :selected-id="highlight"
                 @open="openTask"
               />
             </section>
@@ -450,7 +461,7 @@ function resize(event: MouseEvent) {
                 compact
                 :minimal="!expanded"
                 :inline-date="expanded"
-                :selected-id="selected?.id ?? null"
+                :selected-id="highlight"
                 @open="openTask"
               />
             </section>
@@ -468,7 +479,7 @@ function resize(event: MouseEvent) {
               compact
               :minimal="!expanded"
               :inline-date="expanded"
-              :selected-id="selected?.id ?? null"
+              :selected-id="highlight"
               @open="openTask"
             />
           </template>
