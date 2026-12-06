@@ -79,8 +79,10 @@ fn acquire(rt: &UpdateRuntime) -> Result<Busy<'_>, AppError> {
         .map_err(|_| error("正在检查、下载或安装更新，请稍候。"))?;
     Ok(Busy(&rt.busy))
 }
+// Updates are managed from the settings window now; the old management window is
+// kept for development, so both are allowed.
 fn require_main(window: &WebviewWindow) -> Result<(), AppError> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "settings") {
         return Err(AppError::forbidden());
     }
     Ok(())

@@ -44,7 +44,7 @@ pub async fn set_theme(
     database: State<'_, Arc<LocalService>>,
     theme: Theme,
 ) -> Result<SettingsSnapshot, AppError> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "settings") {
         return Err(AppError::forbidden());
     }
     let database = Arc::clone(database.inner());

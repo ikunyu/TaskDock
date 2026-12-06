@@ -12,7 +12,7 @@ pub async fn save_desktop_settings(
     settings: DesktopSettings,
     expected_revision: i64,
 ) -> Result<SettingsSnapshot, AppError> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "settings") {
         return Err(AppError::forbidden());
     }
     tauri::async_runtime::spawn_blocking(move || runtime::save(&app, settings, expected_revision))
@@ -21,7 +21,7 @@ pub async fn save_desktop_settings(
 }
 #[tauri::command]
 pub async fn reset_window_positions(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "settings") {
         return Err(AppError::forbidden());
     }
     tauri::async_runtime::spawn_blocking(move || runtime::restore(&app, true))
@@ -30,7 +30,7 @@ pub async fn reset_window_positions(app: AppHandle, window: WebviewWindow) -> Re
 }
 #[tauri::command]
 pub fn exit_app(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "settings") {
         return Err(AppError::forbidden());
     }
     runtime::shutdown(&app);
