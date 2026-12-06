@@ -15,6 +15,8 @@ const locking = ref(false);
 // The widget is the workspace: tasks are listed here, while creating, editing
 // and the food wheel open their own windows.
 const view = ref<'tasks' | 'wish' | 'done'>('tasks');
+// The 编辑 button acts on the task you last opened, or the first one on screen.
+const selected = ref<Task | null>(null);
 const fontStyle = computed(() => {
   const fonts = app.desktop;
   return {
@@ -152,7 +154,7 @@ async function syncLayout() {
   if (mode) {
     // Opened workspace: one fixed column, so the native window keeps a stable
     // size instead of tracking the measured content.
-    lastWidth = 320;
+    lastWidth = 360;
     lastHeight = 520;
   } else {
     // Compact mode keeps sizing itself to the real content. The ceiling only stops
@@ -275,7 +277,28 @@ function tabCount(id: (typeof tabs)[number]['id']) {
 }
 async function openTask(task: Task) {
   try {
+    selected.value = task;
     await bridge.openTaskEditor({ taskId: task.id });
+  } catch (error) {
+    app.fail(error);
+  }
+}
+function editableTask() {
+  const pool =
+    view.value === 'tasks'
+      ? [...todayTasks.value, ...futureTasks.value]
+      : store.view(view.value === 'wish' ? 'inbox' : 'done');
+  if (selected.value && pool.some((item) => item.id === selected.value?.id)) return selected.value;
+  return pool[0] ?? null;
+}
+async function editTask() {
+  const task = editableTask();
+  if (!task) return;
+  await openTask(task);
+}
+async function openSettings() {
+  try {
+    await bridge.openSettingsWindow();
   } catch (error) {
     app.fail(error);
   }
@@ -449,7 +472,9 @@ function resize(event: MouseEvent) {
         <AppButton variant="primary" :disabled="!store.ready" @click="addTask"
           ><AppIcon name="plus" :size="16" />新建</AppButton
         >
+        <AppButton :disabled="!store.ready || !editableTask()" @click="editTask">编辑</AppButton>
         <AppButton :disabled="!store.ready" @click="openFood">吃什么</AppButton>
+        <AppButton variant="ghost" aria-label="软件设置" @click="openSettings">设置</AppButton>
       </div>
       <button
         v-if="expanded"

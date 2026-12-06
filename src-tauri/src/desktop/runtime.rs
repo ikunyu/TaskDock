@@ -383,7 +383,7 @@ fn capture(app: &AppHandle) -> Result<(), AppError> {
 /// Transient tool windows (task editor, food wheel) are centred and focused
 /// instead of restoring a saved placement: they are opened on demand.
 pub fn present_tool(app: &AppHandle, label: &str) -> Result<(), AppError> {
-    if !matches!(label, "editor" | "food") {
+    if !matches!(label, "editor" | "food" | "settings") {
         return Err(AppError::forbidden());
     }
     let w = app
@@ -931,8 +931,7 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "settings" => {
-                let _ = present(app, "main");
-                let _ = app.emit_to("main", "taskdock://open-settings", ());
+                let _ = present_tool(app, "settings");
             }
             "quit" => shutdown(app),
             _ => {}

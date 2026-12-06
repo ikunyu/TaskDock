@@ -107,6 +107,7 @@ pub fn run() {
         commands::open_task_editor,
         commands::take_editor_target,
         commands::open_food_window,
+        commands::open_settings_window,
             commands::hide_current_window,
             commands::report_frontend_error,
             task_commands::tasks_snapshot,

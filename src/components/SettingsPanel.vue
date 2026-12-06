@@ -11,6 +11,7 @@ import DataManagement from './DataManagement.vue';
 import UpdatePanel from './UpdatePanel.vue';
 const dataBusy = ref(false);
 const tab = ref<'desktop' | 'data' | 'status'>('desktop');
+const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false });
 const emit = defineEmits<{ close: [] }>();
 const app = useAppStore();
 const draft = reactive({ ...app.desktop });
@@ -89,7 +90,13 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <DialogFrame title="软件设置" :busy="app.busy || dataBusy" @close="emit('close')">
+  <DialogFrame
+    title="软件设置"
+    :bare="props.bare"
+    :header="!props.bare"
+    :busy="app.busy || dataBusy"
+    @close="emit('close')"
+  >
     <div class="desktop-settings">
       <div class="settings-tabs" role="tablist" aria-label="设置分组">
         <button

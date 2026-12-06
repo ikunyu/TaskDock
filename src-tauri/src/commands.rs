@@ -66,8 +66,10 @@ pub async fn set_theme(
 fn can_show(caller: &str, target: &str) -> bool {
     matches!(
         (caller, target),
-        ("main", "widget" | "quick-entry" | "editor" | "food")
-            | ("widget", "quick-entry" | "editor" | "food")
+        ("main", "widget" | "quick-entry" | "editor" | "food" | "settings")
+            | ("widget", "quick-entry" | "editor" | "food" | "settings")
+            | ("editor", "settings" | "food")
+            | ("food", "settings")
     )
 }
 
@@ -117,6 +119,16 @@ pub fn take_editor_target(app: AppHandle) -> Result<Option<EditorTarget>, AppErr
         .map_err(|_| AppError::internal("editor state"))?
         .take();
     Ok(value)
+}
+
+#[tauri::command]
+pub async fn open_settings_window(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    if !can_show(window.label(), "settings") {
+        return Err(AppError::forbidden());
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::desktop::present_tool(&app, "settings"))
+        .await
+        .map_err(AppError::internal)?
 }
 
 #[tauri::command]

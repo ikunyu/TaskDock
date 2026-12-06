@@ -17,7 +17,7 @@ import {
 
 export const nativeMode = isTauri();
 let preview: BootstrapSnapshot = {
-  appVersion: '1.3.1',
+  appVersion: '1.3.2',
   schemaVersion: 0,
   desktop: defaultDesktopSettings(),
   theme: 'system',
@@ -113,6 +113,10 @@ export const bridge = {
   async openFoodWindow(): Promise<void> {
     if (nativeMode) await invoke('open_food_window');
     else window.open('/?window=food', '_blank', 'noopener,noreferrer');
+  },
+  async openSettingsWindow(): Promise<void> {
+    if (nativeMode) await invoke('open_settings_window');
+    else window.open('/?window=settings', '_blank', 'noopener,noreferrer');
   },
   async editorTarget(): Promise<{
     taskId: string | null;

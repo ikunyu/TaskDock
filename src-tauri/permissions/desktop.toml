@@ -18,7 +18,7 @@ commands.allow=["unlock_widget","widget_lock_control_ready"]
 [[permission]]
 identifier="desktop-tool-windows"
 description="Open the task editor and food wheel windows; Rust validates the caller"
-commands.allow=["open_task_editor","open_food_window"]
+commands.allow=["open_task_editor","open_food_window","open_settings_window"]
 
 [[permission]]
 identifier="desktop-editor-target"

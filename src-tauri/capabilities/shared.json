@@ -8,7 +8,8 @@
     "widget",
     "quick-entry",
     "editor",
-    "food"
+    "food",
+    "settings"
   ],
   "permissions": [
     "foundation-read",

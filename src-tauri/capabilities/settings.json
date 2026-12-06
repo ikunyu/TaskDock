@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings window: appearance, widget, shortcut, updates and data tools",
+  "local": true,
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "foundation-read",
+    "foundation-show",
+    "foundation-hide",
+    "foundation-theme",
+    "foundation-report",
+    "tasks-read",
+    "tasks-status",
+    "desktop-read",
+    "desktop-settings",
+    "desktop-tool-windows",
+    "data-tools",
+    "app-updates",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
