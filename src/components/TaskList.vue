@@ -12,6 +12,7 @@ defineProps<{
   minimal?: boolean;
   dense?: boolean;
   inlineDate?: boolean;
+  selectedId?: string | null;
 }>();
 const emit = defineEmits<{ open: [task: Task] }>();
 const store = useTasksStore();
@@ -60,6 +61,7 @@ async function complete(task: Task, confirmed = false) {
       :dense="dense"
       :inline-date="inlineDate"
       :busy="store.busy"
+      :selected="selectedId === task.id"
       @open="emit('open', $event)"
       @toggle="complete($event)"
       @delete="askPurge"

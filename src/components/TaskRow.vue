@@ -14,6 +14,7 @@ const props = defineProps<{
   dense?: boolean;
   inlineDate?: boolean;
   busy?: boolean;
+  selected?: boolean;
 }>();
 const emit = defineEmits<{
   toggle: [task: Task];
@@ -50,10 +51,12 @@ const inlineStamp = computed(() => {
     :class="{
       'task-completed': task.status === 'completed',
       'task-compact': compact,
+      'task-selected': selected,
       'task-timed-out': timedOut,
       'task-dense': dense,
       'task-inline-date': inlineDate && !minimal,
     }"
+    @click="compact ? emit('open', task) : undefined"
   >
     <div class="task-row-content">
       <div v-if="inlineDate && !minimal" class="task-inline-heading">
@@ -125,17 +128,17 @@ const inlineStamp = computed(() => {
               ? '已完成，点击撤销'
               : '点击标记完成'
         "
-        @click="emit('toggle', task)"
+        @click.stop="emit('toggle', task)"
       >
         <AppIcon v-if="task.status === 'completed'" name="check" :size="10" />
       </button>
       <AppButton
-        v-if="!compact && !dense"
+        v-if="!dense"
         class="task-delete"
         variant="ghost"
         :disabled="busy"
         :aria-label="`删除任务：${task.title}`"
-        @click="emit('delete', task)"
+        @click.stop="emit('delete', task)"
         ><AppIcon name="close" :size="16"
       /></AppButton>
     </div>

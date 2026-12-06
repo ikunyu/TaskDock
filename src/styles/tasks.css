@@ -459,3 +459,12 @@ progress {
     font-size: 10px;
   }
 }
+
+/* The widget highlights the row that the 编辑 button acts on. */
+.task-row.task-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.task-compact.task-selected .task-title {
+  color: var(--accent);
+}

@@ -434,6 +434,7 @@ function resize(event: MouseEvent) {
                 compact
                 :minimal="!expanded"
                 :inline-date="expanded"
+                :selected-id="selected?.id ?? null"
                 @open="openTask"
               />
             </section>
@@ -446,6 +447,7 @@ function resize(event: MouseEvent) {
                 compact
                 :minimal="!expanded"
                 :inline-date="expanded"
+                :selected-id="selected?.id ?? null"
                 @open="openTask"
               />
             </section>
@@ -463,6 +465,7 @@ function resize(event: MouseEvent) {
               compact
               :minimal="!expanded"
               :inline-date="expanded"
+              :selected-id="selected?.id ?? null"
               @open="openTask"
             />
           </template>
