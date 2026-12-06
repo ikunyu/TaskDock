@@ -105,9 +105,16 @@ pub async fn open_task_editor(
         let state = app.state::<OpenEditor>();
         *state.0.lock().map_err(|_| AppError::internal("editor state"))? = Some(target);
     }
-    tauri::async_runtime::spawn_blocking(move || crate::desktop::present_tool(&app, "editor"))
-        .await
-        .map_err(AppError::internal)?
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop::present_tool(&handle, "editor")?;
+        // The window is created once at startup, so it has to be told that a new
+        // target is waiting instead of relying on its mount hook.
+        let _ = handle.emit_to("editor", "taskdock://editor-open", ());
+        Ok::<(), AppError>(())
+    })
+    .await
+    .map_err(AppError::internal)?
 }
 
 #[tauri::command]
