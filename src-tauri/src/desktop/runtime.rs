@@ -772,14 +772,10 @@ pub fn initialize(app: AppHandle, background: bool) {
             s.autostart_enabled = app.autolaunch().is_enabled().ok();
         }
         let _ = app.emit("taskdock://desktop-status", status(&app));
-        // The widget is the workspace now. A normal launch shows it (when the user
-        // has it enabled) instead of opening the old management window.
-        let start_on_widget = service(&app)
-            .settings()
-            .map(|s| s.desktop.widget_visible)
-            .unwrap_or(false);
+        // The widget is the workspace: a normal launch always opens it and never
+        // falls back to the old management window, which only hosts settings.
         if !background {
-            let _ = present(&app, if start_on_widget { "widget" } else { "main" });
+            let _ = present(&app, "widget");
         }
         let mut last = Vec::new();
         let mut layout = areas(&app).unwrap_or_default();

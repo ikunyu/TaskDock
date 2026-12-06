@@ -1,4 +1,4 @@
-use crate::{desktop::DesktopRuntime, service::LocalService};
+﻿use crate::{desktop::DesktopRuntime, service::LocalService};
 use std::{
     sync::{atomic::Ordering, Arc},
     time::{Duration, Instant},
@@ -22,7 +22,7 @@ pub fn start(app: AppHandle) {
         if let Ok(mut pending) = click_app.state::<super::OpenTask>().0.lock() {
             *pending = id;
         }
-        let _ = crate::desktop::present(&click_app, "main");
+        let _ = crate::desktop::present(&click_app, "widget");
         let _ = click_app.emit_to("main", "taskdock://notification-open", ());
     }) {
         log::warn!("notification click handler unavailable: {e}");

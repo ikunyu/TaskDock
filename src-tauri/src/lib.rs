@@ -33,7 +33,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         // First plugin: reject the second instance before any LocalService exists.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = desktop::present(app, "main");
+            let _ = desktop::present(app, "widget");
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

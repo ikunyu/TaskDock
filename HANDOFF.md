@@ -10,14 +10,14 @@
 | --------------- | -------------------------------------------------------------------------------------------- |
 | 当前开发目录    | E:\vibecoding\tododock；必须显式从此目录执行命令，旧F盘位置已失效                            |
 | 应用名称 / 标识 | TaskDock / `com.taskdock.desktop`                                                            |
-| 显示版本        | **1.3.0**（构建 202611030036）；未经用户要求，不自动提高版本                                                      |
+| 显示版本        | **1.3.1**（构建 202611030037）；未经用户要求，不自动提高版本                                                      |
 | SQLite 目标     | **Schema 9**，9 个上行迁移、8 个下行脚本，共 17 个 SQL 文件                                  |
-| 内部构建号      | **202611030036**，见 `release-config.json`                                                   |
-| 更新协议版本    | `1.0.0+202611030036`；与显示版本分开管理                                                     |
+| 内部构建号      | **202611030037**，见 `release-config.json`                                                   |
+| 更新协议版本    | `1.0.0+202611030037`；与显示版本分开管理                                                     |
 | 源码仓库        | <https://github.com/ikunyu/TaskDock>；交接核对时为公开仓库，默认分支 main                    |
 | 业务代码基线    | 5af5d6b7b67523754a0bfc110e3e2a5337d6fe7a 之上的 1.2.10 提交（以当前本地源码为准）             |
-| 远端核对        | 1.3.0 已提交并推送到 main，安装包已发布到 GitHub Releases                                     |
-| 本地交付构建    | artifacts/release/latest.json记录1.0.0+202611030036，应用1.3.0；GitHub最新发布状态以仓库为准 |
+| 远端核对        | 1.3.1 已提交并推送到 main，安装包已发布到 GitHub Releases                                     |
+| 本地交付构建    | artifacts/release/latest.json记录1.0.0+202611030037，应用1.3.1；GitHub最新发布状态以仓库为准 |
 
 后续接手先读取实际 `git status`、最新 main、`release-config.json`、`package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/src/db.rs`，不能只按本文中的快照操作。
 
@@ -28,7 +28,7 @@
 已完成六阶段开发及后续迭代，核心代码包括：
 
 - 任务创建、编辑、完成/撤销完成、确认后永久删除，分类、优先级、描述和子任务进度。
-- “任务”入口下的今天 / 未来事项；独立心愿单、已完成、月历、周概览。周按周一到周日计算，周概览采用紧凑行布局。自 1.3.0（build 202611030036）起月历与周概览的**导航入口已移除**，CalendarView/WeekOverview 组件和后端查询保留，只是不再挂载。
+- “任务”入口下的今天 / 未来事项；独立心愿单、已完成、月历、周概览。周按周一到周日计算，周概览采用紧凑行布局。自 1.3.0 起月历与周概览的**导航入口已移除**，CalendarView/WeekOverview 组件和后端查询保留，只是不再挂载。
 - 主窗口、桌面悬浮小组件、快速输入；托盘、全局快捷键、开机启动和单实例保护。
 - 首次指定时间、截止及提前提醒、稍后提醒、定期提醒同一任务、Windows 通知及应用内提醒中心。自 1.2.7 起这些提醒**不再有新建/编辑入口**（任务详情底部的「提醒与重复」区域已移除），但后端接口、已存配置和提醒中心都保留，旧任务到期仍会提醒。
 - 重复开关在任务标题下方：「不重复」时才出现截止日期/截止方式；选了重复就只展开间隔、第一次开始和结束日期，且不写入截止字段。周几/每月几号不再单独询问，直接跟随第一次开始（需要两三天一次用「自定义天数」）。
@@ -180,7 +180,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
 ### 版本规则
 
-- 显示版本为1.3.0，只有用户明确要求才提高。提高时同步 package.json/lock、Cargo.toml/lock、tauri.conf.json、release-config.json，以及 app Store / bridge 的初始版本；可直接运行 `python scripts/bump-version.py <新版本>`。
+- 显示版本为1.3.1，只有用户明确要求才提高。提高时同步 package.json/lock、Cargo.toml/lock、tauri.conf.json、release-config.json，以及 app Store / bridge 的初始版本；可直接运行 `python scripts/bump-version.py <新版本>`。
 - 发布一次新程序时递增 `release-config.json.build`。`npm run package:windows` 会自动递增，所以重试同一未发布构建不要再次加号。
 - 更新客户端固定识别 `1.0.0+BUILD` 和兼容文件名 `TaskDock_1.0.0_x64-setup.exe`。**不能只因显示版本已是1.2.10就改掉这两个值。** 兼容别名与真实版本安装包字节相同。
 - 更新地址固定为 `https://github.com/ikunyu/TaskDock/releases/latest/download/latest.json`，下载 URL 也限制在该仓库。移动开发目录不需要改地址；换仓库涉及旧客户端升级桥接，不能直接替换后假定旧设备可用。
@@ -232,9 +232,9 @@ npm run package:windows
 
 | 文件                                               | 参考值                                                                                    |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TaskDock.exe`                                     | 19,386,880字节；SHA256 `11DBB45120F6B5AF273DD34B0C6E777593783EC7266363183899C3E9E3E92772` |
-| `TaskDock_1.3.0_x64-setup.exe`                     | 6,654,154字节；SHA256 `E92C339BA85904B66B84868F03076E349B0FEA12CBD1ECB103B30BAAC99AECFE`  |
-| `TaskDock-1.3.0-source.zip`                        | 源码归档，无私钥/凭据/任务数据；新增交接文档后归档内容及哈希可能更新                      |
+| `TaskDock.exe`                                     | 19,386,368字节；SHA256 `4D1DE6EF4E1B178446B84680A7FC5F3F643DAB0FE7F1C0D4A22EB64ED023D21F` |
+| `TaskDock_1.3.1_x64-setup.exe`                     | 6,653,133字节；SHA256 `3256DFB99EA4FE1BD770DD6FCC4B5C24FF51E022C6B60848AB08699C8CB064EB`  |
+| `TaskDock-1.3.1-source.zip`                        | 源码归档，无私钥/凭据/任务数据；新增交接文档后归档内容及哈希可能更新                      |
 | `latest.json`、`.exe.sig`、`UPDATE-SHA256SUMS.txt` | 更新清单、签名与发布资产校验信息                                                          |
 
 NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通卸载保留非空 data、logs、webview；不能为了打包递归删除安装目录。正式安装/卸载的实际结果仍待验收。
@@ -288,7 +288,7 @@ NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通�
 
 ```text
 你接手的是 TaskDock Windows 桌面待办项目，请先读项目根目录 HANDOFF.md、README.md、CONTRIBUTING.md，再核对实际源码、Git状态和 release-config.json。
-当前项目根目录固定为 E:\vibecoding\tododock；旧F盘目录已不存在。工具调用必须显式使用这个E盘工作目录，不能沿用旧聊天中的cwd。若环境仍登记旧F盘路径，需要在当前E盘项目下继续工作。当前业务基线为1.3.0、Schema9、内部build202611030036；继续核对实际最新提交。
+当前项目根目录固定为 E:\vibecoding\tododock；旧F盘目录已不存在。工具调用必须显式使用这个E盘工作目录，不能沿用旧聊天中的cwd。若环境仍登记旧F盘路径，需要在当前E盘项目下继续工作。当前业务基线为1.3.1、Schema9、内部build202611030037；继续核对实际最新提交。
 保留唯一Rust LocalService、SQLite、revision事件、任务version乐观锁、设置草稿以及分窗口最小权限。
 保留最新的开锁/关锁图标、直接点击解锁和统一透明度实现；widget-lock辅助页仅负责输入，不重复绘制可见图标。
 不要重初始化、修改已发布迁移、删除用户数据、上传私钥或擅自提高显示版本。
