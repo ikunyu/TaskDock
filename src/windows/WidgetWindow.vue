@@ -15,8 +15,6 @@ const locking = ref(false);
 // The widget is the workspace: tasks are listed here, while creating, editing
 // and the food wheel open their own windows.
 const view = ref<'tasks' | 'wish' | 'done'>('tasks');
-// The 编辑 button acts on the task you last opened, or the first one on screen.
-const selected = ref<Task | null>(null);
 // The blue row is only a short confirmation of what was clicked, not a state.
 const highlight = ref<string | null>(null);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
@@ -290,25 +288,11 @@ function tabCount(id: (typeof tabs)[number]['id']) {
 }
 async function openTask(task: Task) {
   try {
-    selected.value = task;
     flash(task.id);
     await bridge.openTaskEditor({ taskId: task.id });
   } catch (error) {
     app.fail(error);
   }
-}
-function editableTask() {
-  const pool =
-    view.value === 'tasks'
-      ? [...todayTasks.value, ...futureTasks.value]
-      : store.view(view.value === 'wish' ? 'inbox' : 'done');
-  if (selected.value && pool.some((item) => item.id === selected.value?.id)) return selected.value;
-  return pool[0] ?? null;
-}
-async function editTask() {
-  const task = editableTask();
-  if (!task) return;
-  await openTask(task);
 }
 async function openSettings() {
   try {
@@ -489,7 +473,6 @@ function resize(event: MouseEvent) {
         <AppButton variant="primary" :disabled="!store.ready" @click="addTask"
           ><AppIcon name="plus" :size="16" />新建</AppButton
         >
-        <AppButton :disabled="!store.ready || !editableTask()" @click="editTask">编辑</AppButton>
         <AppButton :disabled="!store.ready" @click="openFood">吃什么</AppButton>
         <AppButton variant="ghost" aria-label="软件设置" @click="openSettings">设置</AppButton>
       </div>
