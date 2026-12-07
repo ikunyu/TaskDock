@@ -12,6 +12,7 @@
     "tasks-status",
     "desktop-widget",
     "desktop-tool-windows",
-    "tasks-purge"
+    "tasks-purge",
+    "foundation-report"
   ]
 }
