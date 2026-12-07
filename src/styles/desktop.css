@@ -344,3 +344,8 @@ html[data-window='editor'] body,
 html[data-window='food'] body {
   background: var(--surface);
 }
+
+/* Nothing to scroll: never draw a bar for a fully visible list. */
+.widget-scroll.widget-scroll-fit {
+  overflow-y: hidden;
+}

@@ -17,7 +17,7 @@ import {
 
 export const nativeMode = isTauri();
 let preview: BootstrapSnapshot = {
-  appVersion: '1.4.3',
+  appVersion: '1.4.4',
   schemaVersion: 0,
   desktop: defaultDesktopSettings(),
   theme: 'system',

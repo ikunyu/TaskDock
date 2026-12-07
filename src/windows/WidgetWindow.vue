@@ -16,6 +16,7 @@ const locking = ref(false);
 // and the food wheel open their own windows.
 const view = ref<'tasks' | 'wish' | 'done'>('tasks');
 // The blue row is only a short confirmation of what was clicked, not a state.
+const contentFits = ref(true);
 const highlight = ref<string | null>(null);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 function flash(taskId: string) {
@@ -200,7 +201,9 @@ async function syncLayout() {
     const workAreaOpen = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
     const limitOpen = Math.max(260, Math.min(760, workAreaOpen));
     const contentOpen = contentHeight();
-    lastHeight = Math.min(limitOpen, Math.max(44, Math.ceil(fixedOpen + contentOpen + 3)));
+    const wantedOpen = Math.ceil(fixedOpen + contentOpen + 6);
+    lastHeight = Math.min(limitOpen, Math.max(44, wantedOpen));
+    contentFits.value = wantedOpen <= limitOpen;
   } else {
     // Compact mode keeps sizing itself to the real content. The ceiling only stops
     // a long list from growing past the screen work area.
@@ -226,7 +229,9 @@ async function syncLayout() {
     const workArea = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
     const limit = Math.min(600, Math.max(workArea, Math.ceil(fixedHeight + 24)));
     const contentCompact = contentHeight();
-    lastHeight = Math.min(limit, Math.max(44, Math.ceil(fixedHeight + contentCompact + 3)));
+    const wantedCompact = Math.ceil(fixedHeight + contentCompact + 6);
+    lastHeight = Math.min(limit, Math.max(44, wantedCompact));
+    contentFits.value = wantedCompact <= limit;
   }
   const key = mode ? `expanded:${lastWidth}:${lastHeight}` : `${lastWidth}:${lastHeight}`;
   if (key === requestedKey) return;
@@ -449,7 +454,7 @@ function resize(event: MouseEvent) {
       <div
         id="widget-task-panel"
         class="widget-scroll"
-        :class="{ 'has-tasks': visibleTasks.length }"
+        :class="{ 'has-tasks': visibleTasks.length, 'widget-scroll-fit': contentFits }"
         role="region"
         aria-label="悬浮任务"
         tabindex="0"
