@@ -17,19 +17,6 @@ pub struct Bounds {
     pub width: f64,
     pub height: f64,
 }
-impl Bounds {
-    pub fn valid(&self) -> bool {
-        [self.x, self.y, self.width, self.height]
-            .iter()
-            .all(|v| v.is_finite())
-            // The widget is now a workspace that can widen for a side panel, and
-            // the lock button keeps its own size, so accept the whole window range.
-            && (0.0..=900.0).contains(&self.x)
-            && (0.0..=800.0).contains(&self.y)
-            && (8.0..=80.0).contains(&self.width)
-            && (8.0..=80.0).contains(&self.height)
-    }
-}
 #[derive(Default)]
 struct Control {
     ready: AtomicBool,
@@ -67,9 +54,21 @@ pub fn initialize(app: &AppHandle) {
     app.manage(Control::default());
 }
 pub fn set_bounds(app: &AppHandle, bounds: Bounds) -> Result<(), AppError> {
-    if !bounds.valid() {
+    // Clamp instead of rejecting: a measurement that is off by a few pixels must
+    // not leave the overlay with no rectangle at all, which is the state where the
+    // widget can be locked but never unlocked by mouse.
+    if ![bounds.x, bounds.y, bounds.width, bounds.height]
+        .iter()
+        .all(|value| value.is_finite())
+    {
         return Err(AppError::internal("invalid widget lock bounds"));
     }
+    let bounds = Bounds {
+        x: bounds.x.clamp(0.0, 900.0),
+        y: bounds.y.clamp(0.0, 800.0),
+        width: bounds.width.clamp(8.0, 80.0),
+        height: bounds.height.clamp(8.0, 80.0),
+    };
     *app.state::<Control>()
         .bounds
         .lock()

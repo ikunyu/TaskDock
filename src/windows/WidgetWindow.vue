@@ -192,7 +192,8 @@ async function syncLayout() {
       number(css.paddingBottom);
     const workAreaOpen = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
     const limitOpen = Math.max(260, Math.min(760, workAreaOpen));
-    lastHeight = Math.min(limitOpen, Math.max(220, Math.ceil(fixedOpen + body.scrollHeight + 2)));
+    const contentOpen = Math.max(body.scrollHeight, panel.scrollHeight);
+    lastHeight = Math.min(limitOpen, Math.max(220, Math.ceil(fixedOpen + contentOpen + 4)));
   } else {
     // Compact mode keeps sizing itself to the real content. The ceiling only stops
     // a long list from growing past the screen work area.
@@ -217,7 +218,8 @@ async function syncLayout() {
       banners + controls + panelSpacing + number(css.paddingTop) + number(css.paddingBottom);
     const workArea = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
     const limit = Math.min(600, Math.max(workArea, Math.ceil(fixedHeight + 24)));
-    lastHeight = Math.min(limit, Math.max(72, Math.ceil(fixedHeight + body.scrollHeight + 2)));
+    const contentCompact = Math.max(body.scrollHeight, panel.scrollHeight);
+    lastHeight = Math.min(limit, Math.max(72, Math.ceil(fixedHeight + contentCompact + 4)));
   }
   const key = mode ? `expanded:${lastWidth}:${lastHeight}` : `${lastWidth}:${lastHeight}`;
   if (key === requestedKey) return;

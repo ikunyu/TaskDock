@@ -223,7 +223,6 @@ html[data-window='widget'] #app {
 }
 .widget-collapsed .widget-scroll {
   margin: 2px 0 0;
-  scrollbar-gutter: stable;
 }
 .widget-content {
   width: 100%;
