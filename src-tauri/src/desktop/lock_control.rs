@@ -90,8 +90,11 @@ pub fn sync(app: &AppHandle, prefs: &DesktopSettings) -> Result<(), AppError> {
         .get_webview_window("widget")
         .ok_or_else(|| AppError::internal("widget missing"))?;
     let bounds = *control.bounds.lock().map_err(AppError::internal)?;
+    // Only the actual window visibility matters here. The saved `widget_visible`
+    // preference can be stale (hide + reopen through the tray), and honouring it
+    // hid the only clickable target, so the widget stayed locked for good.
     let Some(bounds) = bounds.filter(|_| {
-        prefs.widget_locked && prefs.widget_visible && control.ready.load(Ordering::SeqCst)
+        prefs.widget_locked && control.ready.load(Ordering::SeqCst)
     }) else {
         return window.hide().map_err(AppError::internal);
     };
