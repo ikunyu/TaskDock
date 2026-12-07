@@ -100,11 +100,22 @@ pub fn sync(app: &AppHandle, prefs: &DesktopSettings) -> Result<(), AppError> {
     let size = owner.inner_size().map_err(AppError::internal)?;
     if !owner.is_visible().map_err(AppError::internal)?
         || owner.is_minimized().map_err(AppError::internal)?
-        || bounds.x + bounds.width > size.width as f64 / scale + 1.0
-        || bounds.y + bounds.height > size.height as f64 / scale + 1.0
     {
         return window.hide().map_err(AppError::internal);
     }
+    // Clamp instead of hiding: after collapsing the card the stored rectangle can
+    // stick out by a pixel or two, and hiding the overlay left the widget locked
+    // with no way to unlock it by mouse.
+    let inner_w = size.width as f64 / scale;
+    let inner_h = size.height as f64 / scale;
+    let x = bounds.x.clamp(0.0, (inner_w - bounds.width).max(0.0));
+    let y = bounds.y.clamp(0.0, (inner_h - bounds.height).max(0.0));
+    let bounds = Bounds {
+        x,
+        y,
+        width: bounds.width.min(inner_w.max(1.0)),
+        height: bounds.height.min(inner_h.max(1.0)),
+    };
     let origin = owner.inner_position().map_err(AppError::internal)?;
     window
         .set_size(PhysicalSize::new(
