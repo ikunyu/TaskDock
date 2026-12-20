@@ -9,7 +9,7 @@ pub fn widget_style(window: &tauri::WebviewWindow, percent: u8, locked: bool) ->
     })
 }
 #[cfg(windows)]
-static FULLSCREEN_EVENTS: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<()>>> =
+static FULLSCREEN_EVENTS: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::SyncSender<()>>> =
     std::sync::OnceLock::new();
 /// Delivered on the hook thread and only forwards the fact that some window
 /// changed; reading the actual state happens once per burst on that thread.
@@ -28,7 +28,7 @@ unsafe extern "system" fn fullscreen_event(
     }
     if let Some(lock) = FULLSCREEN_EVENTS.get() {
         if let Ok(sender) = lock.lock() {
-            let _ = sender.send(());
+            let _ = sender.try_send(());
         }
     }
 }
@@ -38,7 +38,7 @@ unsafe extern "system" fn fullscreen_event(
 /// hook thread blocks in its message loop and costs nothing while idle.
 #[cfg(windows)]
 pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let _ = FULLSCREEN_EVENTS.set(std::sync::Mutex::new(sender));
     let _ = std::thread::Builder::new()
         .name("taskdock-fullscreen".into())
@@ -68,6 +68,9 @@ pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
                 0,
                 WINEVENT_OUTOFCONTEXT,
             );
+            if foreground.is_null() || moved.is_null() {
+                log::warn!("Windows fullscreen event hook unavailable");
+            }
             if foreground.is_null() && moved.is_null() {
                 return;
             }
@@ -82,123 +85,68 @@ pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
 pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
     std::sync::mpsc::channel().1
 }
-/// True when a full-screen application owns the foreground: either the shell
-/// reports a full-screen/presentation state, or the foreground window of another
-/// process covers its monitor edge to edge. Shell windows are ignored so that
-/// clicking the desktop does not count as full screen.
+/// Compare the visible client area in physical screen coordinates. The outer
+/// rectangle includes invisible resize borders on maximized Windows apps.
 #[cfg(windows)]
-pub fn fullscreen_foreground() -> bool {
+pub fn fullscreen_foreground(widget: &tauri::WebviewWindow) -> Option<bool> {
     use windows_sys::Win32::{
-        Foundation::RECT,
-        Graphics::Gdi::{
-            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-        },
-        UI::{
-            Shell::{
-                SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
-                QUNS_RUNNING_D3D_FULL_SCREEN,
-            },
-            WindowsAndMessaging::{
-                GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-                GetWindowThreadProcessId, GWL_STYLE, WS_MAXIMIZE,
-            },
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        UI::WindowsAndMessaging::{
+            GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongW,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_STYLE,
+            WS_CAPTION, WS_MAXIMIZE, WS_THICKFRAME,
         },
     };
+    let owner = widget.hwnd().ok()?.0 as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: only query Win32 handles and write to local initialized buffers.
     unsafe {
-        let mut state: i32 = 0;
-        if SHQueryUserNotificationState(&mut state) == 0
-            && matches!(
-                state,
-                QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
-            )
-        {
-            return true;
-        }
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
-            return false;
+            return None;
         }
-        let mut pid = 0u32;
+        let mut pid = 0;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == std::process::id() {
-            return false;
-        }
-        // The desktop and the taskbar cover their monitor too.
-        let mut class = [0u16; 64];
-        let length = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
-        let class =
-            String::from_utf16_lossy(&class[..length.clamp(0, class.len() as i32) as usize]);
-        if matches!(
-            class.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        ) {
-            return false;
-        }
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if GetWindowRect(hwnd, &mut rect) == 0 {
-            return false;
+        if pid == std::process::id() || IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 {
+            return Some(false);
         }
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if monitor.is_null() {
-            return false;
+        if monitor.is_null() || monitor != MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) {
+            return Some(false);
+        }
+        let mut class = [0u16; 64];
+        let length = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return Some(false);
         }
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
-            return false;
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        if GetMonitorInfoW(monitor, &mut info) == 0
+            || GetClientRect(hwnd, &mut client) == 0
+            || ClientToScreen(hwnd, &mut origin) == 0
+        {
+            return None;
         }
+        let screen = info.rcMonitor;
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-        let maximized = style & WS_MAXIMIZE != 0;
-        // Physical-pixel comparisons land one or two pixels off for a game that
-        // switches modes, so allow a small slack instead of demanding an exact
-        // match with the monitor rectangle.
-        let monitor_rect = info.rcMonitor;
-        let work = info.rcWork;
-        let covers_monitor = rect.left <= monitor_rect.left + 2
-            && rect.top <= monitor_rect.top + 2
-            && rect.right >= monitor_rect.right - 2
-            && rect.bottom >= monitor_rect.bottom - 2;
-        // Covering area the taskbar normally occupies is what separates a
-        // full-screen window from an ordinary maximized one, which stops at the
-        // work area. A borderless game may keep a caption or report itself as
-        // maximized, so the style no longer decides on its own.
-        let beyond_work = rect.left < work.left
-            || rect.top < work.top
-            || rect.right > work.right
-            || rect.bottom > work.bottom;
-        let fullscreen = covers_monitor && (beyond_work || !maximized);
-        if covers_monitor && !fullscreen {
-            log::debug!("fullscreen check: {class} covers the monitor but is a maximized window");
-        }
-        if !covers_monitor && !fullscreen {
-            // Only windows that nearly fill the screen are worth one diagnostic
-            // line; ordinary windows land here constantly and stay quiet.
-            let nearly = (rect.right - rect.left) * 10 >= (monitor_rect.right - monitor_rect.left) * 9
-                && (rect.bottom - rect.top) * 10 >= (monitor_rect.bottom - monitor_rect.top) * 9;
-            static HINTED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-            if nearly
-                && HINTED.swap(hwnd as isize, std::sync::atomic::Ordering::Relaxed) != hwnd as isize
-            {
-                log::info!(
-                    "fullscreen check: {class} window {},{}-{},{} against monitor {},{}-{},{} (work {},{}-{},{}), maximized={maximized}, style {style:#x}",
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    monitor_rect.left, monitor_rect.top, monitor_rect.right, monitor_rect.bottom,
-                    work.left, work.top, work.right, work.bottom
-                );
-            }
-        }
-        fullscreen
+        // A maximized framed window can cover the monitor with auto-hide enabled.
+        let framed_maximized = style & WS_MAXIMIZE != 0
+            && style & WS_CAPTION == WS_CAPTION && style & WS_THICKFRAME != 0;
+        let covers_screen = origin.x <= screen.left + 2
+            && origin.y <= screen.top + 2
+            && origin.x + client.right >= screen.right - 2
+            && origin.y + client.bottom >= screen.bottom - 2;
+        Some(covers_screen && !framed_maximized)
     }
 }
 #[cfg(not(windows))]
-pub fn fullscreen_foreground() -> bool {
-    false
+pub fn fullscreen_foreground(_: &tauri::WebviewWindow) -> Option<bool> {
+    Some(false)
 }
+
 /// Re-assert the configured topmost state only when the live window disagrees.
 /// Rewriting GWL_EXSTYLE for the layered/cursor flags can drop WS_EX_TOPMOST, and
 /// the startup apply can run before the widget window exists, so the state is
@@ -220,6 +168,24 @@ pub fn ensure_topmost(window: &tauri::WebviewWindow, topmost: bool) -> tauri::Re
     }
     window.set_always_on_top(topmost)
 }
+/// Removing WS_EX_TOPMOST alone can leave a window first in the regular
+/// z-order, above a borderless player that already has focus.
+#[cfg(windows)]
+pub fn lower_for_fullscreen(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOOWNERZORDER,
+    };
+    on_window_thread(window, |target| {
+        let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: only reposition our own live window in the z-order.
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
+        if unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(())
+    })
+}
+
 pub fn lock_control_style(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     on_window_thread(window, move |target| {
         target.set_focusable(false)?;

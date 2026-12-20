@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import ReminderEditor from './ReminderEditor.vue';
+import { reminderForm, applyReminder } from '../domain/reminders';
+import { shiftDate } from '../domain/weeks';
 import RepeatEditor from './RepeatEditor.vue';
 import { emptySchedule } from '../schedule-types';
 import type { Task, TaskDraft } from '../task-types';
@@ -85,6 +88,27 @@ let savedDeadline = deadlineFields(draft, !props.task);
 const deadlineDate = ref(savedDeadline.date),
   dueTime = ref(savedDeadline.time),
   dueKind = ref(savedDeadline.kind);
+const reminder = ref(reminderForm(draft.schedule));
+const reminderDeadline = computed(() => {
+  if (!deadlineDate.value) return '';
+  if (!repeating.value && dueKind.value === 'time') return dueTime.value;
+  if (repeating.value && draft.dueAt && savedDeadline.date === deadlineDate.value)
+    return toLocalDateTime(draft.dueAt);
+  return deadlineDate.value + 'T23:59';
+});
+watch([dueKind, repeating, deadlineDate], () => {
+  reminder.value.canUseDeadline = !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
+}, { immediate:true, flush:'sync' });
+let anchorDay = deadlineDate.value;
+watch(deadlineDate, (day) => {
+  if (!day) return;
+  const r = reminder.value;
+  if (anchorDay && r.time && r.explicit && r.enabled) {
+    const days = (Date.parse(day) - Date.parse(anchorDay)) / 86400000;
+    r.time = shiftDate(r.time.slice(0, 10), days) + r.time.slice(10);
+  }
+  anchorDay = day;
+}, {flush:'sync'});
 function setDeadlineDate(value: string | null) {
   deadlineDate.value = value ?? '';
   if (dueTime.value) dueTime.value = value ? `${value}T${dueTime.value.slice(11)}` : '';
@@ -107,6 +131,7 @@ const error = ref(''),
 function formState() {
   return JSON.stringify({
     draft,
+    reminder: reminder.value,
     date: deadlineDate.value,
     time: dueTime.value,
     kind: dueKind.value,
@@ -142,6 +167,9 @@ async function reload() {
   deadlineDate.value = savedDeadline.date;
   dueTime.value = savedDeadline.time;
   dueKind.value = savedDeadline.kind;
+  reminder.value = reminderForm(draft.schedule);
+  reminder.value.canUseDeadline = !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
+  anchorDay = deadlineDate.value;
   baseline = formState();
   error.value = '';
 }
@@ -170,6 +198,7 @@ async function save() {
         : null;
     const value: TaskDraft = {
       ...draft,
+      schedule: applyReminder(reminder.value, draft.schedule),
       // Preserve legacy independent date fields unless the user edits the date,
       // deadline mode or exact time. Date/time inputs share the same local day.
       plannedDate: wishlist.value
@@ -190,6 +219,23 @@ async function save() {
       dueAt: unchanged ? draft.dueAt : repeating.value ? null : exactTime,
       subtasks: draft.subtasks.map((item) => ({ ...item })),
     };
+    const reminderAt = value.schedule?.at;
+    if (reminderAt && reminderAt !== draft.schedule?.at && Date.parse(reminderAt) < Date.now()) {
+      error.value = '首次提醒时间已过，请选择以后的时间。';
+      return;
+    }
+    if (value.schedule && reminderDeadline.value) {
+      const deadline = Date.parse(reminderDeadline.value);
+      const previous = props.task?.schedule?.config;
+      const moved = !unchanged;
+      const invalidOffset = value.schedule.beforeMinutes.some((minutes) =>
+        (moved || !previous?.beforeMinutes.includes(minutes)) && deadline - minutes * 60000 <= Date.now(),
+      );
+      if (invalidOffset || (value.schedule.atDeadline && (moved || !previous?.atDeadline) && deadline <= Date.now())) {
+        error.value = '所选提醒时间已过，请调整截止时间或提前量。';
+        return;
+      }
+    }
     const invalid = validateDraft(value) || (!props.task ? validateCreationDates(value) : null);
     if (invalid) {
       error.value = invalid;
@@ -335,6 +381,7 @@ async function remove() {
         </select></label
       >
       <template v-if="!wishlist || legacyScheduling">
+        <ReminderEditor v-model="reminder" :busy="store.busy" :minimum="minimumDate" :deadline="reminderDeadline" :recurring="repeating" />
         <div v-for="reminder in activeReminders" :key="reminder.id" class="note-card">
           <p>到期提醒 · {{ formatInstant(reminder.scheduledAt) }}</p>
           <div class="schedule-options">

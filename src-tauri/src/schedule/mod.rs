@@ -145,7 +145,7 @@ impl Database {
             let (task_id,state):(String,String)=tx.query_row("SELECT task_id,state FROM reminders WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|if matches!(e,rusqlite::Error::QueryReturnedNoRows){ServiceError::NotFound}else{e.into()})?;
             let active:bool=tx.query_row("SELECT status='pending' AND deleted_at IS NULL FROM tasks WHERE id=?1",[&task_id],|r|r.get(0))?;
             if !active || state!="notified" {return Err(ServiceError::Validation("该提醒已处理或任务已结束，请刷新。"));}
-            tx.execute("UPDATE reminders SET state='dismissed' WHERE id=?1",[id])?;
+            tx.execute("UPDATE reminders SET state='dismissed' WHERE task_id=?1 AND state='notified'",[&task_id])?;
             if let Some(m)=minutes {
                 let at=calendar::stamp(Utc::now()+Duration::minutes(m));
                 tx.execute("INSERT INTO reminders(id,task_id,slot,scheduled_at,state) VALUES(?1,?2,'snooze',?3,'pending') ON CONFLICT(task_id,slot) DO UPDATE SET scheduled_at=excluded.scheduled_at,state='pending',channel=NULL,claimed_at=NULL,delivered_at=NULL",params![validation::id(),task_id,at])?;

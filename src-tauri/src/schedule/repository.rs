@@ -304,9 +304,24 @@ fn save_inner(
         draft.planned_date.as_deref(),
     )?;
     if strict_deadline {
+        if let (Some(at), Some(end)) = (&config.at, &due) {
+            let edited = previous.as_ref().and_then(|p| p.config.at.as_ref()) != Some(at);
+            if edited && instant(at)? > instant(end)? {
+                return Err(ServiceError::Validation("首次提醒不能晚于任务截止时间。"));
+            }
+        }
         super::periodic::validate_deadline(&config, due.as_deref())?;
     }
     let rearm = previous.as_ref().is_none_or(|p| p.config != config);
+    if rearm || before.is_some_and(|old| {
+        old.planned_date != draft.planned_date || old.due_at != draft.due_at || old.due_date != draft.due_date
+    }) {
+        tx.execute(
+            "UPDATE reminders SET state='cancelled' WHERE task_id=?1 AND slot='snooze'
+             AND state IN ('pending','notified')",
+            [id],
+        )?;
+    }
     slots(tx, id, &config, due, rearm)?;
     // Turning periodic reminders off must not replay their old first reminder
     // as a freshly-created one-shot reminder in the past.
@@ -584,7 +599,47 @@ pub fn claim(tx: &Transaction<'_>) -> Result<Vec<Reminder>, ServiceError> {
     // from an older snapshot cannot send a historical toast a second time.
     tx.execute("UPDATE reminders SET state='dismissed' WHERE state='pending' AND EXISTS(SELECT 1 FROM reminder_delivery_guard g LEFT JOIN task_schedule s ON s.task_id=reminders.task_id WHERE g.delivery_key=json_array(COALESCE(s.series_id,'task:'||reminders.task_id),COALESCE(s.occurrence_date,''),reminders.slot,reminders.scheduled_at))",[])?;
 
-    tx.execute("UPDATE reminders SET state='notified',channel='unknown',claimed_at=?1 WHERE id IN(SELECT id FROM reminders WHERE state='pending' AND scheduled_at<=?1 ORDER BY scheduled_at LIMIT 500)",[&at])?;
+    // A snooze postpones all earlier slots, including periodic reminders.
+    // Keep the next periodic slot so the regular cadence can resume.
+    tx.execute(
+        "UPDATE reminders AS r SET state='dismissed'
+         WHERE r.state='pending' AND r.scheduled_at<=?1 AND r.slot<>'snooze'
+           AND EXISTS (SELECT 1 FROM reminders z WHERE z.task_id=r.task_id
+             AND z.slot='snooze' AND z.state='pending' AND z.scheduled_at>=r.scheduled_at)",
+        [&at],
+    )?;
+    // Coalesce overdue slots per task after sleep, and collisions between
+    // deadline, explicit and periodic alerts. Different task IDs stay distinct.
+    tx.execute(
+        "WITH ranked AS (
+           SELECT id, row_number() OVER (
+             PARTITION BY task_id ORDER BY scheduled_at DESC, id
+           ) AS position FROM reminders WHERE state='pending' AND scheduled_at<=?1
+         )
+         UPDATE reminders SET state='dismissed' WHERE id IN (
+           SELECT id FROM ranked WHERE position>1
+         )",
+        [&at],
+    )?;
+    tx.execute(
+        "UPDATE reminders AS r SET state='dismissed'
+         WHERE state='pending' AND scheduled_at<=?1 AND EXISTS (
+           SELECT 1 FROM reminders old WHERE old.task_id=r.task_id
+             AND old.scheduled_at=r.scheduled_at AND old.claimed_at IS NOT NULL
+         )",
+        [&at],
+    )?;
+    tx.execute(
+        "UPDATE reminders SET state='notified',channel='unknown',claimed_at=?1
+         WHERE id IN (SELECT id FROM reminders WHERE state='pending'
+           AND scheduled_at<=?1 ORDER BY scheduled_at LIMIT 500)",
+        [&at],
+    )?;
+    tx.execute(
+        "UPDATE reminders SET state='dismissed' WHERE state='notified' AND claimed_at<>?1
+         AND task_id IN (SELECT task_id FROM reminders WHERE state='notified' AND claimed_at=?1)",
+        [&at],
+    )?;
     tx.execute("INSERT OR IGNORE INTO reminder_delivery_guard(delivery_key,claimed_at) SELECT json_array(COALESCE(s.series_id,'task:'||r.task_id),COALESCE(s.occurrence_date,''),r.slot,r.scheduled_at),r.claimed_at FROM reminders r LEFT JOIN task_schedule s ON s.task_id=r.task_id WHERE r.claimed_at=?1 AND r.state='notified'",[&at])?;
     Ok(reminders(tx)?
         .into_iter()

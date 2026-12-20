@@ -78,7 +78,9 @@ pub fn start(app: AppHandle) {
                             let body = if batch.len() == 1 {
                                 format!(
                                     "任务提醒 · {}\n可在 TaskDock 提醒中心稍后提醒。",
-                                    batch[0].scheduled_at
+                                    super::calendar::instant(&batch[0].scheduled_at)
+                                        .map(|at| at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+                                        .unwrap_or_else(|_| "已到提醒时间".to_string())
                                 )
                             } else {
                                 format!(
