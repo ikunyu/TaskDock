@@ -3,7 +3,7 @@ use std::{
     sync::{atomic::Ordering, Arc},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 pub fn start(app: AppHandle) {
@@ -19,11 +19,25 @@ pub fn start(app: AppHandle) {
             .and_then(|v| v.as_str())
             .filter(|id| uuid::Uuid::parse_str(id).is_ok())
             .map(str::to_owned);
-        if let Ok(mut pending) = click_app.state::<super::OpenTask>().0.lock() {
-            *pending = id;
-        }
-        let _ = crate::desktop::present(&click_app, "widget");
-        let _ = click_app.emit_to("main", "taskdock://notification-open", ());
+        let app = click_app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let editor_visible = app
+                .get_webview_window("editor")
+                .and_then(|window| window.is_visible().ok())
+                .unwrap_or(false);
+            // Do not replace the current editor draft when a toast is clicked.
+            let result = if let Some(id) = id.filter(|_| !editor_visible) {
+                crate::commands::present_editor(
+                    &app,
+                    crate::commands::EditorTarget { task_id: Some(id), ..Default::default() },
+                )
+            } else {
+                crate::commands::present_settings(&app, Some("reminders"))
+            };
+            if let Err(error) = result {
+                log::warn!("could not open reminder: {}", error.code);
+            }
+        });
     }) {
         log::warn!("notification click handler unavailable: {e}");
     }

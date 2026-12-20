@@ -60,7 +60,9 @@
 
 ## 3. 技术架构与入口
 
-### 窗口结构（1.3.0 起）
+### 窗口结构
+
+旧主窗口已从程序中移除。普通启动、重复启动、托盘打开与托盘双击都进入悬浮工作台。更新提示在工作台打开设置的「关于与运行状态」，提醒中心在设置的「提醒」。旧数据库中的窗口设置与迁移原文照常兼容。
 
 悬浮窗 `widget` 就是工作台：页签「任务 / 心愿 / 已完成」，任务页里今天与未来上下两组；点任务直接打开编辑窗口，底部是「新建 / 吃什么 / 设置」。新建或点任务会打开独立的 `editor` 窗口，点「吃什么」打开独立的 `food` 窗口，两者都在 `tauri.conf.json` 里声明，按需 `present_tool()` 显示（居中、聚焦、关掉不影响卡片）。
 
@@ -88,7 +90,7 @@
 | `src-tauri/src/data/`                                            | 一致性备份、恢复、导出、日历/查询及数据管理                             |
 | `src-tauri/src/storage.rs`                                       | EXE 相邻目录存储、旧 AppData 导入、暂存和安全发布                       |
 | `src-tauri/src/updates.rs`                                       | GitHub 更新检查、下载校验、关闭服务及安装重启                           |
-| `src/windows/`                                                   | MainWindow、WidgetWindow、QuickEntryWindow                              |
+| `src/windows/`                                                   | WidgetWindow、EditorWindow、QuickEntryWindow                              |
 | `src/stores/`、`src/services/`                                   | Pinia 与 typed IPC；app、tasks、updates 状态及 bridge                   |
 | `src/components/DetailDrawer.vue`                                | 任务详情、日期、子任务、提醒和重复设置                                  |
 | `src/components/SettingsPanel.vue`                               | 统一设置界面；数据管理使用独立组件                                      |

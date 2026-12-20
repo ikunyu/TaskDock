@@ -25,7 +25,6 @@ fn main() {
             "export_data",
             "open_backup_directory",
             "reminder_action",
-            "take_notification_task",
             "desktop_status",
             "save_desktop_settings",
             "reset_window_positions",

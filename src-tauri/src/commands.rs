@@ -44,7 +44,7 @@ pub async fn set_theme(
     database: State<'_, Arc<LocalService>>,
     theme: Theme,
 ) -> Result<SettingsSnapshot, AppError> {
-    if !matches!(window.label(), "main" | "settings") {
+    if window.label() != "settings" {
         return Err(AppError::forbidden());
     }
     let database = Arc::clone(database.inner());
@@ -66,10 +66,10 @@ pub async fn set_theme(
 fn can_show(caller: &str, target: &str) -> bool {
     matches!(
         (caller, target),
-        ("main", "widget" | "quick-entry" | "editor" | "food" | "settings")
-            | ("widget", "quick-entry" | "editor" | "food" | "settings")
+        ("widget", "quick-entry" | "editor" | "food" | "settings")
             | ("editor", "settings" | "food")
             | ("food", "settings")
+            | ("settings", "editor")
     )
 }
 
@@ -101,24 +101,29 @@ pub async fn open_task_editor(
         planned_date,
         wishlist: wishlist.unwrap_or(false),
     };
+    tauri::async_runtime::spawn_blocking(move || present_editor(&app, target))
+        .await
+        .map_err(AppError::internal)?
+}
+
+pub(crate) fn present_editor(app: &AppHandle, target: EditorTarget) -> Result<(), AppError> {
     {
         let state = app.state::<OpenEditor>();
         *state.0.lock().map_err(|_| AppError::internal("editor state"))? = Some(target);
     }
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop::present_tool(&handle, "editor")?;
-        // The window is created once at startup, so it has to be told that a new
-        // target is waiting instead of relying on its mount hook.
-        let _ = handle.emit_to("editor", "taskdock://editor-open", ());
-        Ok::<(), AppError>(())
-    })
-    .await
-    .map_err(AppError::internal)?
+    crate::desktop::present_tool(app, "editor")?;
+    app.emit_to("editor", "taskdock://editor-open", ())
+        .map_err(AppError::internal)
 }
 
 #[tauri::command]
-pub fn take_editor_target(app: AppHandle) -> Result<Option<EditorTarget>, AppError> {
+pub fn take_editor_target(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<Option<EditorTarget>, AppError> {
+    if window.label() != "editor" {
+        return Err(AppError::forbidden());
+    }
     let state = app.state::<OpenEditor>();
     let value = state
         .0
@@ -129,13 +134,28 @@ pub fn take_editor_target(app: AppHandle) -> Result<Option<EditorTarget>, AppErr
 }
 
 #[tauri::command]
-pub async fn open_settings_window(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
-    if !can_show(window.label(), "settings") {
+pub async fn open_settings_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    section: Option<String>,
+) -> Result<(), AppError> {
+    if !can_show(window.label(), "settings")
+        || section.as_deref().is_some_and(|s| !matches!(s, "status" | "reminders"))
+    {
         return Err(AppError::forbidden());
     }
-    tauri::async_runtime::spawn_blocking(move || crate::desktop::present_tool(&app, "settings"))
+    tauri::async_runtime::spawn_blocking(move || present_settings(&app, section.as_deref()))
         .await
         .map_err(AppError::internal)?
+}
+
+pub(crate) fn present_settings(app: &AppHandle, section: Option<&str>) -> Result<(), AppError> {
+    crate::desktop::present_tool(app, "settings")?;
+    if let Some(section) = section {
+        app.emit_to("settings", "taskdock://open-settings", section)
+            .map_err(AppError::internal)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -170,10 +190,10 @@ pub async fn show_window(
 #[tauri::command]
 pub async fn hide_current_window(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
     match window.label() {
-        "widget" => tauri::async_runtime::spawn_blocking(move || crate::desktop::hide_widget(&app))
+        "widget" => tauri::async_runtime::spawn_blocking(move || crate::desktop::close_workspace(&app))
             .await
             .map_err(AppError::internal)?,
-        "quick-entry" | "editor" | "food" => window.hide().map_err(AppError::internal),
+        "quick-entry" | "editor" | "food" | "settings" => window.hide().map_err(AppError::internal),
         _ => Err(AppError::forbidden()),
     }
 }
@@ -194,8 +214,7 @@ mod tests {
     use super::*;
     #[test]
     fn window_targets_are_restricted() {
-        assert!(can_show("main", "widget"));
-        assert!(can_show("main", "quick-entry"));
+        assert!(can_show("settings", "editor"));
         assert!(can_show("widget", "quick-entry"));
         for (caller, target) in [
             ("quick-entry", "main"),

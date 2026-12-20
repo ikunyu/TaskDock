@@ -4,7 +4,6 @@
   "description": "Local settings read and event subscription for the declared windows only",
   "local": true,
   "windows": [
-    "main",
     "widget",
     "quick-entry",
     "editor",

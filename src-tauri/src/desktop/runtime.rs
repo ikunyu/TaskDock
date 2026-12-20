@@ -349,7 +349,7 @@ pub fn restore(app: &AppHandle, reset: bool) -> Result<(), AppError> {
                 placement.width = 180.0;
             }
         }
-        for label in ["main", "widget", "quick-entry"] {
+        for label in ["widget", "quick-entry"] {
             if let Some(p) =
                 geometry::fit(label, saved.iter().find(|p| p.label == label), &monitors)
             {
@@ -372,7 +372,7 @@ pub fn restore(app: &AppHandle, reset: bool) -> Result<(), AppError> {
     result
 }
 fn capture(app: &AppHandle) -> Result<(), AppError> {
-    let placements: Vec<_> = ["main", "widget", "quick-entry"]
+    let placements: Vec<_> = ["widget", "quick-entry"]
         .iter()
         .filter_map(|label| app.get_webview_window(label).and_then(|w| placement(&w)))
         .collect();
@@ -396,7 +396,7 @@ pub fn present_tool(app: &AppHandle, label: &str) -> Result<(), AppError> {
     Ok(())
 }
 pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
-    if !matches!(label, "main" | "widget" | "quick-entry") {
+    if !matches!(label, "widget" | "quick-entry") {
         return Err(AppError::forbidden());
     }
     // Widget presentation is called by the existing blocking show-window worker.
@@ -720,7 +720,9 @@ pub fn initialize(app: AppHandle, background: bool) {
                 Ok(gate) => gate,
                 Err(e) => {
                     log::error!("desktop initialization gate: {e}");
-                    let _ = present(&app, "main");
+                    if let Some(widget) = app.get_webview_window("widget") {
+                        let _ = widget.show();
+                    }
                     return;
                 }
             };
@@ -728,7 +730,9 @@ pub fn initialize(app: AppHandle, background: bool) {
                 Ok(v) => v,
                 Err(e) => {
                     log::error!("desktop initialization: {e}");
-                    let _ = present(&app, "main");
+                    if let Some(widget) = app.get_webview_window("widget") {
+                        let _ = widget.show();
+                    }
                     return;
                 }
             };
@@ -772,8 +776,7 @@ pub fn initialize(app: AppHandle, background: bool) {
             s.autostart_enabled = app.autolaunch().is_enabled().ok();
         }
         let _ = app.emit("taskdock://desktop-status", status(&app));
-        // The widget is the workspace: a normal launch always opens it and never
-        // falls back to the old management window, which only hosts settings.
+        // A normal launch opens the widget workspace.
         if !background {
             let _ = present(&app, "widget");
         }
@@ -786,7 +789,7 @@ pub fn initialize(app: AppHandle, background: bool) {
             }
             let current = areas(&app).unwrap_or_else(|_| layout.clone());
             if current != layout {
-                for label in ["main", "widget", "quick-entry"] {
+                for label in ["widget", "quick-entry"] {
                     if let Some(w) = app.get_webview_window(label) {
                         let p = placement(&w);
                         if let Some(safe) = geometry::fit(label, p.as_ref(), &current) {
@@ -799,7 +802,7 @@ pub fn initialize(app: AppHandle, background: bool) {
             if rt.restoring.load(Ordering::SeqCst) {
                 continue;
             }
-            let positions: Vec<_> = ["main", "widget", "quick-entry"]
+            let positions: Vec<_> = ["widget", "quick-entry"]
                 .iter()
                 .filter_map(|l| app.get_webview_window(l).and_then(|w| placement(&w)))
                 .collect();
@@ -846,6 +849,26 @@ pub fn shutdown(app: &AppHandle) {
         app.exit(0);
     });
 }
+pub fn close_workspace(app: &AppHandle) -> Result<(), AppError> {
+    if service(app)
+        .settings()
+        .is_ok_and(|settings| settings.desktop.close_behavior == "exit")
+    {
+        shutdown(app);
+        return Ok(());
+    }
+    visibility(app, false)
+}
+
+fn open_workspace(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = present(&app, "widget") {
+            warn(&app, error.message);
+        }
+    });
+}
+
 pub fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if window.label() == "widget"
         && matches!(
@@ -865,20 +888,10 @@ pub fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         let app = window.app_handle();
-        if window.label() == "main" {
-            let close = service(app)
-                .settings()
-                .map(|s| s.desktop.close_behavior)
-                .unwrap_or_else(|_| "exit".into());
-            if close == "exit" {
-                shutdown(app);
-            } else {
-                let _ = window.hide();
-            }
-        } else if window.label() == "widget" {
+        if window.label() == "widget" {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                if let Err(e) = visibility(&app, false) {
+                if let Err(e) = close_workspace(&app) {
                     warn(&app, e.message);
                 }
             });
@@ -892,21 +905,19 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
         menu::{Menu, MenuItem},
         tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     };
-    let main = MenuItem::with_id(app, "main", "打开工作台", true, None::<&str>)?;
+    let workspace = MenuItem::with_id(app, "workspace", "打开工作台", true, None::<&str>)?;
     let quick = MenuItem::with_id(app, "quick", "快速添加任务", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", "显示/隐藏悬浮窗", true, None::<&str>)?;
     let unlock = MenuItem::with_id(app, "unlock-widget", "解锁悬浮窗", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "打开设置", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出 TaskDock", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&main, &quick, &widget, &unlock, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&workspace, &quick, &widget, &unlock, &settings, &quit])?;
     let mut tray = TrayIconBuilder::with_id("taskdock")
         .tooltip("TaskDock · 本地待办")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "main" => {
-                let _ = present(app, "widget");
-            }
+            "workspace" => open_workspace(app),
             "quick" => {
                 let _ = present(app, "quick-entry");
             }
@@ -944,7 +955,7 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                     ..
                 }
             ) {
-                let _ = present(tray.app_handle(), "main");
+                open_workspace(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {

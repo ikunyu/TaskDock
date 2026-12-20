@@ -57,7 +57,7 @@ pub async fn create_task(
     database: State<'_, Arc<LocalService>>,
     draft: TaskDraft,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "quick-entry", "editor"])?;
+    authorize(&window, &["quick-entry", "editor"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {
@@ -77,7 +77,7 @@ pub async fn update_task(
     expected_version: i64,
     draft: TaskDraft,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "editor"])?;
+    authorize(&window, &["editor"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {
@@ -97,7 +97,7 @@ pub async fn set_task_status(
     status: TaskStatus,
     confirm_incomplete: bool,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "widget"])?;
+    authorize(&window, &["widget"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {
@@ -116,7 +116,7 @@ pub async fn purge_task(
     expected_version: i64,
     confirmed: bool,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "editor", "widget"])?;
+    authorize(&window, &["editor", "widget"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {
@@ -133,7 +133,7 @@ pub async fn save_category(
     database: State<'_, Arc<LocalService>>,
     draft: CategoryDraft,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "editor"])?;
+    authorize(&window, &["editor"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| db.save_category(draft)).await?,
@@ -148,7 +148,7 @@ pub async fn delete_category(
     id: String,
     expected_version: i64,
 ) -> Result<MutationResult, AppError> {
-    authorize(&window, &["main", "editor"])?;
+    authorize(&window, &["editor"])?;
     Ok(publish(
         &app,
         run(database.inner(), move |db| {

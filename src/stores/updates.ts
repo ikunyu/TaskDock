@@ -45,7 +45,7 @@ export const useUpdatesStore = defineStore('updates', () => {
   let initialized = false,
     disposed = false,
     stop: (() => void) | undefined;
-  async function initialize(main: boolean) {
+  async function initialize(readStatus: boolean) {
     if (initialized || !nativeMode) return;
     initialized = true;
     try {
@@ -58,7 +58,7 @@ export const useUpdatesStore = defineStore('updates', () => {
         return;
       }
       stop = unlisten;
-      if (main) state.value = await invoke<UpdateStatus>('update_status');
+      if (readStatus) state.value = await invoke<UpdateStatus>('update_status');
     } catch (e) {
       error.value = toAppError(e).message;
     }
