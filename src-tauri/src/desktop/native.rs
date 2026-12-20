@@ -159,7 +159,8 @@ pub fn ensure_topmost(window: &tauri::WebviewWindow, topmost: bool) -> tauri::Re
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongW, GWL_EXSTYLE, WS_EX_TOPMOST,
+            GetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WS_EX_TOPMOST,
         };
         let hwnd = window.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
         // SAFETY: the handle belongs to this process's own widget window and is
@@ -169,7 +170,19 @@ pub fn ensure_topmost(window: &tauri::WebviewWindow, topmost: bool) -> tauri::Re
         if is_topmost == topmost {
             return Ok(());
         }
+        // Tao can cache a requested level even after Windows drops the live flag.
+        return on_window_thread(window, move |target| {
+            let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+            let level = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
+            // SAFETY: change only the stacking band of our own live window.
+            if unsafe { SetWindowPos(hwnd, level, 0, 0, 0, 0, flags) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            Ok(())
+        });
     }
+    #[cfg(not(windows))]
     window.set_always_on_top(topmost)
 }
 /// Suppress composition without changing visibility, activation or z-order.

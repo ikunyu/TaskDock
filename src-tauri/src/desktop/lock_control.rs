@@ -131,11 +131,9 @@ pub fn sync(app: &AppHandle, prefs: &DesktopSettings) -> Result<(), AppError> {
             origin.y + (bounds.y * scale).round() as i32,
         ))
         .map_err(AppError::internal)?;
-    window
-        .set_always_on_top(prefs.widget_topmost)
-        .map_err(AppError::internal)?;
     window.show().map_err(AppError::internal)?;
-    native::lock_control_style(&window).map_err(AppError::internal)
+    native::lock_control_style(&window).map_err(AppError::internal)?;
+    native::ensure_topmost(&window, prefs.widget_topmost).map_err(AppError::internal)
 }
 pub fn sync_current(app: &AppHandle) -> Result<(), AppError> {
     let prefs = app

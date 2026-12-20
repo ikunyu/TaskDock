@@ -34,6 +34,7 @@ pub struct DesktopRuntime {
     pub quitting: AtomicBool,
     pub restoring: AtomicBool,
     widget_locked: AtomicBool,
+    widget_topmost: AtomicBool,
     widget_layout: Mutex<WidgetLayout>,
     /// Set while a full-screen application owns the foreground; the widget then
     /// is temporarily hidden by DWM without changing the saved visibility.
@@ -187,6 +188,13 @@ fn apply_fullscreen(app: &AppHandle) {
     let Some(widget) = app.get_webview_window("widget") else { return };
     let Some(active) = native::fullscreen_foreground(&widget) else { return };
     let previous = rt.fullscreen.load(Ordering::SeqCst);
+    // Reconcile the actual Windows flag on foreground changes, including
+    // normal-to-normal switches. Never raise the widget during fullscreen.
+    if !active && rt.widget_topmost.load(Ordering::SeqCst) {
+        if let Err(e) = native::ensure_topmost(&widget, true) {
+            log::warn!("widget topmost restore failed: {e}");
+        }
+    }
     if previous == active && !rt.lock_sync_pending.load(Ordering::SeqCst) {
         return;
     }
@@ -363,12 +371,7 @@ pub fn restore(app: &AppHandle, reset: bool) -> Result<(), AppError> {
         let w = app
             .get_webview_window("widget")
             .ok_or_else(|| internal("widget missing"))?;
-        native::widget_style(
-            &w,
-            prefs.desktop.widget_opacity,
-            prefs.desktop.widget_locked,
-        )
-        .map_err(internal)?;
+        style_widget(&w, &prefs.desktop)?;
         capture(app)
     })();
     runtime.restoring.store(false, Ordering::SeqCst);
@@ -443,14 +446,15 @@ fn apply_widget(app: &AppHandle, p: &DesktopSettings) -> Result<(), AppError> {
     let w = app
         .get_webview_window("widget")
         .ok_or_else(|| internal("widget missing"))?;
-    w.set_always_on_top(p.widget_topmost)
-        .map_err(internal)?;
     if p.widget_visible {
         native::show_widget(&w, fullscreen_active(app)).map_err(internal)?;
     } else {
         w.hide().map_err(internal)?;
     }
-    native::widget_style(&w, p.widget_opacity, p.widget_locked).map_err(internal)?;
+    style_widget(&w, p)?;
+    app.state::<DesktopRuntime>()
+        .widget_topmost
+        .store(p.widget_topmost, Ordering::SeqCst);
     super::lock_control::sync(app, p)?;
     app.state::<DesktopRuntime>()
         .widget_locked
@@ -627,12 +631,7 @@ pub fn visibility(app: &AppHandle, visible: bool) -> Result<(), AppError> {
         } else {
             w.hide().map_err(internal)?;
         }
-        native::widget_style(
-            &w,
-            prefs.desktop.widget_opacity,
-            prefs.desktop.widget_locked,
-        )
-        .map_err(internal)?;
+        style_widget(&w, &prefs.desktop)?;
         let mut next = prefs.desktop.clone();
         next.widget_visible = visible;
         super::lock_control::sync(app, &next)?;
@@ -647,11 +646,7 @@ pub fn visibility(app: &AppHandle, visible: bool) -> Result<(), AppError> {
             if let Err(e) = rollback {
                 log::warn!("widget visibility rollback failed: {e}");
             }
-            let _ = native::widget_style(
-                &w,
-                prefs.desktop.widget_opacity,
-                prefs.desktop.widget_locked,
-            );
+            let _ = style_widget(&w, &prefs.desktop);
             let _ = super::lock_control::sync(app, &prefs.desktop);
             return Err(error);
         }
@@ -673,9 +668,9 @@ pub fn set_widget_locked(app: &AppHandle, locked: bool) -> Result<(), AppError> 
         .get_webview_window("widget")
         .ok_or_else(|| internal("widget missing"))?;
     let result = (|| {
-        native::widget_style(&w, old.desktop.widget_opacity, locked).map_err(internal)?;
         let mut next = old.desktop.clone();
         next.widget_locked = locked;
+        style_widget(&w, &next)?;
         super::lock_control::sync(app, &next)?;
         service(app)
             .with_database(|db| db.set_widget_locked(locked))
@@ -684,10 +679,8 @@ pub fn set_widget_locked(app: &AppHandle, locked: bool) -> Result<(), AppError> 
     let snapshot = match result {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            if let Err(e) =
-                native::widget_style(&w, old.desktop.widget_opacity, old.desktop.widget_locked)
-            {
-                log::warn!("widget lock rollback failed: {e}");
+            if let Err(e) = style_widget(&w, &old.desktop) {
+                log::warn!("widget lock rollback failed: {}", e.message);
                 warn(app, "悬浮窗锁定状态恢复失败，请从托盘解锁后重试。");
             }
             let _ = super::lock_control::sync(app, &old.desktop);
