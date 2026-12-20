@@ -9,6 +9,7 @@ const props = withDefaults(
     minimumDate?: string;
     startDate?: string | null;
     startVisible?: boolean;
+    followingDateChanged?: boolean;
   }>(),
   { minimumDate: '0001-01-01', startDate: null, startVisible: false },
 );
@@ -71,7 +72,10 @@ watch(
         : recurrence.monthDay === derived.value.monthDay);
     derived.value = { weekday, monthDay };
     if (!untouched) return;
-    if (current === 'weekly' && (recurrence.weekdays.length !== 1 || recurrence.weekdays[0] !== weekday))
+    if (
+      current === 'weekly' &&
+      (recurrence.weekdays.length !== 1 || recurrence.weekdays[0] !== weekday)
+    )
       repeat({ weekdays: [weekday] });
     if (current === 'monthly' && recurrence.monthDay !== monthDay) repeat({ monthDay });
   },
@@ -81,15 +85,19 @@ const summary = computed(() => {
   const recurrence = props.modelValue.recurrence;
   if (!recurrence) return '';
   const n = recurrence.interval;
+  const start = props.followingDateChanged ? props.startDate : null;
   if (recurrence.frequency === 'daily') return `每 ${n} 天一次`;
   if (recurrence.frequency === 'interval') return `每 ${n} 天一次`;
   if (recurrence.frequency === 'weekly') {
-    const days = recurrence.weekdays.length
-      ? recurrence.weekdays.map((d) => `周${WEEK[d] ?? '一'}`).join('、')
+    const weekdays =
+      start && recurrence.weekdays.length === 1 ? [weekdayOf(start)] : recurrence.weekdays;
+    const days = weekdays.length
+      ? weekdays.map((d) => `周${WEEK[d] ?? '一'}`).join('、')
       : '同一天';
     return `每 ${n} 周在${days}一次`;
   }
-  return `每 ${n} 个月在 ${recurrence.monthDay ?? 1} 号一次`;
+  const monthDay = start ? Number(start.slice(8, 10)) : (recurrence.monthDay ?? 1);
+  return `每 ${n} 个月在 ${monthDay} 号一次`;
 });
 </script>
 <template>
@@ -131,7 +139,9 @@ const summary = computed(() => {
         @update:model-value="repeat({ until: $event })"
       />
       <p class="muted small">
-        {{ summary }}。同一天只保留一份：勾完这一份，下个周期开始时再生成；没完成的会在下个周期开始时被替换。
+        {{
+          summary
+        }}。同一天只保留一份：勾完这一份，下个周期开始时再生成；没完成的会在下个周期开始时被替换。
       </p>
     </template>
   </div>

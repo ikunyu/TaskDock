@@ -3,7 +3,7 @@ use crate::{
     error::ServiceError,
     tasks::{self, validation, Task, TaskDraft, TaskStatus},
 };
-use chrono::{Duration, Local, NaiveDate, Utc};
+use chrono::{Datelike, Duration, Local, NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 // Allows old-schema migration fixtures to read tasks before applying 0004.
@@ -188,7 +188,25 @@ fn save_inner(
             }
         }
     }
-    let series_start: Option<String> = if draft.repeat_scope == EditScope::Once {
+    let following = draft.repeat_scope == EditScope::Following;
+    if following && previous.as_ref().is_some_and(|s| s.series_id.is_some()) {
+        if let (Some(old), Some(start), Some(rule)) =
+            (before, draft.planned_date.as_deref(), &mut config.recurrence)
+        {
+            if old.planned_date.as_deref() != Some(start) {
+                let start = date(start)?;
+                match rule.frequency {
+                    // Preserve multi-day patterns carried forward from older versions.
+                    Frequency::Weekly if rule.weekdays.len() == 1 => {
+                        rule.weekdays[0] = start.weekday().num_days_from_monday();
+                    }
+                    Frequency::Monthly => rule.month_day = Some(start.day()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let series_start: Option<String> = if !following {
         previous
             .as_ref()
             .and_then(|s| s.series_id.as_deref())
@@ -213,7 +231,6 @@ fn save_inner(
     let mut occurrence = previous.as_ref().and_then(|i| i.occurrence_date.clone());
     let recurrence_changed =
         previous.as_ref().map(|i| &i.config.recurrence) != Some(&config.recurrence);
-    let following = draft.repeat_scope == EditScope::Following;
     if series_id.is_some() && following {
         // Split at this immutable occurrence key. Historical instances keep their series.
         let cutoff = occurrence.as_deref().ok_or(ServiceError::InvalidSettings)?;
@@ -323,9 +340,8 @@ fn today_date() -> NaiveDate {
 fn horizon() -> NaiveDate {
     today_date()
 }
-/// Soft-delete every pending occurrence of the series except the current one and
-/// drop its schedule key, so the date can be generated again when it arrives.
-/// Older occurrences are kept as tombstones; completed ones are never touched.
+/// Retire pending occurrences other than the current one. Keep past keys for
+/// deduplication and release future keys so they can be generated on their dates.
 fn supersede_pending(
     tx: &Transaction<'_>,
     series_id: &str,
@@ -364,19 +380,52 @@ fn supersede_pending(
         if keep.as_deref() == Some(day.as_str()) {
             continue;
         }
-        tx.execute(
-            "UPDATE tasks SET deleted_at=?1,updated_at=?1,version=version+1 WHERE id=?2",
-            params![validation::now(), id],
-        )?;
-        tx.execute("DELETE FROM task_schedule WHERE task_id=?1", [&id])?;
-        tx.execute(
-            "UPDATE reminders SET state='cancelled' WHERE task_id=?1 AND state IN('pending','notified')",
-            [&id],
-        )?;
-        tasks::repository::schedule_audit(tx, &id, "recurrence_supersede", None)?;
+        retire_occurrence(tx, &id, day.as_str() > today)?;
     }
     Ok(())
 }
+fn retire_occurrence(
+    tx: &Transaction<'_>,
+    id: &str,
+    release_key: bool,
+) -> Result<(), ServiceError> {
+    tx.execute(
+        "UPDATE tasks SET deleted_at=?1,updated_at=?1,version=version+1 WHERE id=?2",
+        params![validation::now(), id],
+    )?;
+    if release_key {
+        tx.execute("DELETE FROM task_schedule WHERE task_id=?1", [id])?;
+    }
+    tx.execute(
+        "UPDATE reminders SET state='cancelled' WHERE task_id=?1 AND state IN('pending','notified')",
+        [id],
+    )?;
+    tasks::repository::schedule_audit(tx, id, "recurrence_supersede", None)
+}
+
+// An older build could generate several instances at once. A completed newer
+// cycle supersedes older pending copies, even when the series has since ended.
+const SUPERSEDED_BY_COMPLETION: &str = "
+    SELECT older.task_id FROM tasks pending JOIN task_schedule older ON older.task_id=pending.id
+    WHERE older.series_id IS NOT NULL AND pending.status='pending' AND pending.deleted_at IS NULL
+    AND EXISTS (
+        SELECT 1 FROM task_schedule newer JOIN tasks completed ON completed.id=newer.task_id
+        WHERE newer.series_id=older.series_id AND newer.occurrence_date>older.occurrence_date
+        AND newer.occurrence_date<=?1 AND completed.status='completed' AND completed.deleted_at IS NULL
+    )
+";
+
+fn retire_before_completed_cycle(tx: &Transaction<'_>, today: &str) -> Result<(), ServiceError> {
+    let mut q = tx.prepare(&format!("{SUPERSEDED_BY_COMPLETION} LIMIT 50"))?;
+    let ids = q
+        .query_map([today], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in ids {
+        retire_occurrence(tx, &id, false)?;
+    }
+    Ok(())
+}
+
 pub fn generation_needed(c: &Connection) -> Result<bool, ServiceError> {
     let today = today_date();
     let mut q = c.prepare("SELECT cursor_date FROM recurrence_series WHERE active=1")?;
@@ -396,7 +445,14 @@ pub fn generation_needed(c: &Connection) -> Result<bool, ServiceError> {
         [&today.to_string()],
         |r| r.get(0),
     )?;
-    Ok(stale)
+    if stale {
+        return Ok(true);
+    }
+    Ok(c.query_row(
+        &format!("SELECT EXISTS({SUPERSEDED_BY_COMPLETION})"),
+        [&today.to_string()],
+        |r| r.get(0),
+    )?)
 }
 pub fn generate(tx: &Transaction<'_>) -> Result<(), ServiceError> {
     let today = today_date();
@@ -517,7 +573,7 @@ pub fn generate(tx: &Transaction<'_>) -> Result<(), ServiceError> {
             break;
         }
     }
-    Ok(())
+    retire_before_completed_cycle(tx, &today_text)
 }
 pub fn claim(tx: &Transaction<'_>) -> Result<Vec<Reminder>, ServiceError> {
     cancel_inactive(tx)?;
