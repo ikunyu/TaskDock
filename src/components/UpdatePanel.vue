@@ -90,7 +90,7 @@ async function install() {
   <ConfirmDialog
     v-if="confirm"
     title="安装更新并重启"
-    message="请先保存主窗口、悬浮窗和快速输入窗口中的编辑内容。安装会关闭所有窗口并重新启动，已保存的任务和备份保留在当前目录。"
+    message="请先保存任务编辑和快速输入窗口中的内容。安装会关闭所有窗口并重新启动，已保存的任务和备份保留在当前目录。"
     confirm-label="安装并重启"
     @cancel="confirm = false"
     @confirm="install"

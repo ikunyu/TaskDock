@@ -29,7 +29,7 @@ export function windowLabel(): WindowLabel {
   const label = nativeMode
     ? getCurrentWindow().label
     : new URLSearchParams(location.search).get('window');
-  return WINDOW_LABELS.includes(label ?? '') ? (label as WindowLabel) : 'main';
+  return WINDOW_LABELS.includes(label ?? '') ? (label as WindowLabel) : 'widget';
 }
 
 export const bridge = {
@@ -73,8 +73,8 @@ export const bridge = {
     height: number;
   }): Promise<void> =>
     nativeMode ? invoke('set_widget_lock_bounds', { bounds }) : Promise.resolve(),
-  onOpenSettings: async (callback: () => void): Promise<() => void> =>
-    nativeMode ? listen('taskdock://open-settings', callback) : () => {},
+  onOpenSettings: async (callback: (section: 'status' | 'reminders') => void) =>
+    nativeMode ? listen<'status' | 'reminders'>('taskdock://open-settings', (event) => callback(event.payload)) : () => {},
   onQuickFocus: async (callback: () => void): Promise<() => void> =>
     nativeMode ? listen('taskdock://quick-focus', callback) : () => {},
   bootstrap: (): Promise<BootstrapSnapshot> =>
@@ -114,8 +114,8 @@ export const bridge = {
     if (nativeMode) await invoke('open_food_window');
     else window.open('/?window=food', '_blank', 'noopener,noreferrer');
   },
-  async openSettingsWindow(): Promise<void> {
-    if (nativeMode) await invoke('open_settings_window');
+  async openSettingsWindow(section?: 'status' | 'reminders'): Promise<void> {
+    if (nativeMode) await invoke('open_settings_window', { section });
     else window.open('/?window=settings', '_blank', 'noopener,noreferrer');
   },
   async editorTarget(): Promise<{

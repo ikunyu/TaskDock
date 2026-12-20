@@ -290,8 +290,7 @@ html[data-window='widget'] #app {
   margin: 8px 0 12px;
 }
 @media (max-height: 320px) {
-  .window-widget .widget-caption,
-  .window-widget .widget-footer {
+  .window-widget .widget-caption {
     display: none;
   }
   .window-widget .widget-summary {

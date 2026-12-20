@@ -7,9 +7,13 @@ import type { Task } from '../task-types';
 import { bridge } from '../services/bridge';
 import { useAppStore } from '../stores/app';
 import { useTasksStore } from '../stores/tasks';
+import { useUpdatesStore } from '../stores/updates';
 import { widgetTasks, isTimedOut } from '../domain/tasks';
 const app = useAppStore(),
   store = useTasksStore();
+const updates = useUpdatesStore();
+const hasUpdate = computed(() => !!updates.state.availableBuild);
+const pendingReminders = computed(() => store.reminders.some((r) => r.state === 'notified'));
 const expanded = ref(true);
 const locking = ref(false);
 // The widget is the workspace: tasks are listed here, while creating, editing
@@ -334,9 +338,9 @@ async function openTask(task: Task) {
     app.fail(error);
   }
 }
-async function openSettings() {
+async function openSettings(section?: 'status' | 'reminders') {
   try {
-    await bridge.openSettingsWindow();
+    await bridge.openSettingsWindow(section);
   } catch (error) {
     app.fail(error);
   }
@@ -395,15 +399,19 @@ function resize(event: MouseEvent) {
       <header ref="header" class="widget-header" @mousedown="drag">
         <span class="mini-brand"><span v-if="expanded" class="brand-mark tiny">✓</span>任务</span>
         <div v-if="expanded" class="widget-header-actions">
-          <span class="muted small widget-date">{{ date }}</span
-          ><AppButton
+          <span class="muted small widget-date">{{ date }}</span>
+          <AppButton
+            v-if="hasUpdate" variant="ghost" @click="openSettings('status')">有更新</AppButton>
+          <AppButton
+            v-if="pendingReminders" variant="ghost" @click="openSettings('reminders')">提醒</AppButton>
+          <AppButton
             variant="ghost"
             :disabled="store.refreshing"
             aria-label="刷新任务"
             @click="store.refresh()"
             >↻</AppButton
           >
-          <AppButton variant="ghost" aria-label="隐藏悬浮窗" @click="windowAction('hide')">
+          <AppButton variant="ghost" aria-label="关闭悬浮工作台" @click="windowAction('hide')">
             ×
           </AppButton>
         </div>
@@ -461,7 +469,6 @@ function resize(event: MouseEvent) {
       >
         <div ref="content" class="widget-content">
           <p v-if="!store.ready" class="muted small">正在读取任务…</p>
-          <p v-else-if="!store.ready" class="muted small">正在读取任务…</p>
           <template v-else-if="view === 'tasks'">
             <section v-if="todayTasks.length" class="widget-group" aria-label="今日">
               <h2 class="widget-group-heading">
@@ -514,7 +521,7 @@ function resize(event: MouseEvent) {
           ><AppIcon name="plus" :size="16" />新建</AppButton
         >
         <AppButton :disabled="!store.ready" @click="openFood">吃什么</AppButton>
-        <AppButton variant="ghost" aria-label="软件设置" @click="openSettings">设置</AppButton>
+        <AppButton variant="ghost" aria-label="软件设置" @click="openSettings()">设置</AppButton>
       </div>
       <button
         v-if="expanded"

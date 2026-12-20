@@ -68,7 +68,6 @@ pub fn run() {
             )));
             app.manage(desktop::DesktopRuntime::default());
             desktop::lock_control::initialize(app.handle());
-            app.manage(schedule::OpenTask::default());
     app.manage(commands::OpenEditor::default());
             app.manage(updates::UpdateRuntime::default());
             for config in &app.config().app.windows {
@@ -96,7 +95,6 @@ pub fn run() {
             data::export_data,
             data::open_backup_directory,
             schedule::reminder_action,
-            schedule::take_notification_task,
             commands::bootstrap,
             updates::update_status,
             updates::check_for_updates,

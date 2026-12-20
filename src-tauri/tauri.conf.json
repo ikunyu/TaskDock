@@ -12,18 +12,6 @@
   "app": {
     "windows": [
       {
-        "label": "main",
-        "create": false,
-        "title": "TaskDock",
-        "width": 1120,
-        "height": 780,
-        "minWidth": 760,
-        "minHeight": 600,
-        "center": true,
-        "visible": false,
-        "backgroundColor": "#fafafc"
-      },
-      {
         "label": "widget",
         "create": false,
         "skipTaskbar": true,
@@ -101,7 +89,6 @@
     "security": {
       "capabilities": [
         "shared",
-        "main",
         "widget",
         "quick-entry",
         "widget-lock",

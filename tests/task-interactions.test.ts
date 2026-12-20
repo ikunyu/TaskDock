@@ -7,7 +7,7 @@ import DetailDrawer from '../src/components/DetailDrawer.vue';
 import TaskList from '../src/components/TaskList.vue';
 import TaskRow from '../src/components/TaskRow.vue';
 import QuickEntryWindow from '../src/windows/QuickEntryWindow.vue';
-import MainWindow from '../src/windows/MainWindow.vue';
+import WidgetWindow from '../src/windows/WidgetWindow.vue';
 import CategoryManager from '../src/components/CategoryManager.vue';
 import DialogFrame from '../src/components/DialogFrame.vue';
 import App from '../src/App.vue';
@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('application error boundaries', () => {
-  it.each(['main', 'quick-entry'])(
+  it.each(['editor', 'quick-entry'])(
     'preserves the %s draft when a write error reaches the root banner',
     async (label) => {
       vi.stubGlobal('matchMedia', () => ({
@@ -71,8 +71,7 @@ describe('application error boundaries', () => {
       api.create.mockRejectedValue({ code: 'SERVICE_UNAVAILABLE', message: '保存失败，请重试' });
       const wrapper = mountUi(App);
       await flushPromises();
-      if (label === 'main') await button(wrapper, '新建任务').trigger('click');
-      const field = label === 'main' ? 'input[placeholder="想完成什么？"]' : '#quick-title';
+      const field = label === 'editor' ? 'input[placeholder="想完成什么？"]' : '#quick-title';
       await wrapper.get(field).setValue('错误后必须保留的草稿');
       await wrapper.get('form').trigger('submit');
       await flushPromises();
@@ -318,7 +317,7 @@ describe('list, quick entry and categories', () => {
     expect(wrapper.text()).toContain('已添加到今天');
     expect(api.create.mock.calls[1]?.[0].plannedDate).toBe(current.today);
   });
-  it('switches between task date tabs and the independent wishlist', async () => {
+  it('lists future tasks in the workspace and switches to the independent wishlist', async () => {
     current.today = '2026-10-28';
     current.apply(
       snapshot(2, [
@@ -326,8 +325,7 @@ describe('list, quick entry and categories', () => {
         task({ id: 'inbox', title: '收集的想法', plannedDate: null }),
       ]),
     );
-    const wrapper = mountUi(MainWindow);
-    await wrapper.get('.task-view-tabs').findAll('button')[1]!.trigger('click');
+    const wrapper = mountUi(WidgetWindow);
     expect(wrapper.text()).toContain('明天的任务');
     expect(wrapper.text()).not.toContain('收集的想法');
     await wrapper.get('nav').findAll('button')[1]!.trigger('click');
@@ -343,30 +341,5 @@ describe('list, quick entry and categories', () => {
     expect(wrapper.text()).toContain('已存在同名分类');
     expect(wrapper.get('input:not([type=color])').element).toHaveProperty('value', '工作');
     expect(current.categories).toEqual([]);
-  });
-  it('removes the previous save notice before a new edit can fail', async () => {
-    const savedTask = task({ title: '第一次保存' });
-    api.create.mockResolvedValue({
-      snapshot: snapshot(2, [savedTask]),
-      taskId: savedTask.id,
-      categoryId: null,
-    });
-    api.update.mockRejectedValue({ code: 'CONFLICT', message: '其他窗口已修改' });
-    const wrapper = mountUi(MainWindow);
-    await button(wrapper, '新建任务').trigger('click');
-    await wrapper.get('input[placeholder="想完成什么？"]').setValue('第一次保存');
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
-    expect(wrapper.text()).toContain('任务已保存。');
-    await button(wrapper, '第一次保存').trigger('click');
-    await wrapper.get('input[placeholder="想完成什么？"]').setValue('第二次编辑');
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
-    expect(wrapper.text()).not.toContain('任务已保存。');
-    expect(wrapper.text()).toContain('其他窗口已修改');
-    expect(wrapper.get('input[placeholder="想完成什么？"]').element).toHaveProperty(
-      'value',
-      '第二次编辑',
-    );
   });
 });

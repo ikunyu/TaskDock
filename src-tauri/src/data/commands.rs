@@ -17,7 +17,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 fn authorize(w: &WebviewWindow) -> Result<(), AppError> {
     // Data tools are part of the settings window; the old management window is
     // kept for development and still allowed.
-    if matches!(w.label(), "main" | "settings") {
+    if w.label() == "settings" {
         Ok(())
     } else {
         Err(AppError::forbidden())

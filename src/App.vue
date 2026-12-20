@@ -3,7 +3,6 @@ import { onMounted, onUnmounted, watch, ref } from 'vue';
 import { listen } from '@tauri-apps/api/event';
 import { useAppStore } from './stores/app';
 import { nativeMode, windowLabel } from './services/bridge';
-import MainWindow from './windows/MainWindow.vue';
 import WidgetWindow from './windows/WidgetWindow.vue';
 import QuickEntryWindow from './windows/QuickEntryWindow.vue';
 import EditorWindow from './windows/EditorWindow.vue';
@@ -12,7 +11,6 @@ import SettingsWindow from './windows/SettingsWindow.vue';
 import AppButton from './components/AppButton.vue';
 import { useTasksStore } from './stores/tasks';
 import { useUpdatesStore } from './stores/updates';
-import UpdatePanel from './components/UpdatePanel.vue';
 
 const store = useAppStore();
 const tasks = useTasksStore();
@@ -64,7 +62,7 @@ onMounted(() => {
   window.addEventListener('focus', refresh);
   window.addEventListener('taskdock-ui-error', uiError);
   void store.initialize();
-  void updates.initialize(label === 'main');
+  void updates.initialize(label === 'settings');
 });
 onUnmounted(() => {
   restoreDisposed = true;
@@ -104,12 +102,10 @@ onUnmounted(() => {
       >
     </div>
     <p v-if="restoreNote" class="success-note" role="status">{{ restoreNote }}</p>
-    <UpdatePanel v-if="label === 'main' && store.ready" compact />
     <div v-if="updates.state.phase === 'installing'" class="update-installing" role="alert">
       正在安装更新，请稍候…
     </div>
-    <MainWindow v-if="label === 'main'" :key="restoredEpoch" />
-    <WidgetWindow v-else-if="label === 'widget'" :key="restoredEpoch" />
+    <WidgetWindow v-if="label === 'widget'" :key="restoredEpoch" />
     <EditorWindow v-else-if="label === 'editor'" :key="restoredEpoch" />
     <FoodWindow v-else-if="label === 'food'" :key="restoredEpoch" />
     <SettingsWindow v-else-if="label === 'settings'" :key="restoredEpoch" />

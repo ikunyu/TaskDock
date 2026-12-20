@@ -9,8 +9,9 @@ import ThemeSelect from './ThemeSelect.vue';
 import { widgetFontOptions } from '../desktop-types';
 import DataManagement from './DataManagement.vue';
 import UpdatePanel from './UpdatePanel.vue';
+import ReminderCenter from './ReminderCenter.vue';
 const dataBusy = ref(false);
-const tab = ref<'desktop' | 'data' | 'status'>('desktop');
+const tab = ref<'desktop' | 'data' | 'status' | 'reminders'>('desktop');
 const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false });
 const emit = defineEmits<{ close: [] }>();
 const app = useAppStore();
@@ -27,6 +28,15 @@ watch(
 );
 const stale = computed(() => baseRevision.value !== app.revision);
 let timer: ReturnType<typeof setInterval> | undefined;
+let stopOpen: (() => void) | undefined;
+let disposed = false;
+async function openReminderTask(taskId: string) {
+  try {
+    await bridge.openTaskEditor({ taskId });
+  } catch (error) {
+    app.fail(error);
+  }
+}
 function reload() {
   Object.assign(draft, app.desktop);
   baseRevision.value = app.revision;
@@ -81,11 +91,19 @@ async function exit() {
 }
 onMounted(() => {
   void app.refreshDesktopStatus();
+  void bridge.onOpenSettings((section) => {
+    tab.value = section;
+  }).then((stop) => {
+    if (disposed) stop();
+    else stopOpen = stop;
+  }).catch(app.fail);
   timer = setInterval(() => {
     void app.refreshDesktopStatus();
   }, 2000);
 });
 onUnmounted(() => {
+  disposed = true;
+  stopOpen?.();
   if (timer) clearInterval(timer);
 });
 </script>
@@ -103,6 +121,7 @@ onUnmounted(() => {
           v-for="item in [
             { id: 'desktop', label: '外观与桌面' },
             { id: 'data', label: '数据管理' },
+            { id: 'reminders', label: '提醒' },
             { id: 'status', label: '关于与运行状态' },
           ] as const"
           :id="`settings-tab-${item.id}`"
@@ -201,7 +220,7 @@ onUnmounted(() => {
             仅在勾选并保存后注册。登录时在托盘后台运行，按保存的设置显示悬浮窗。
           </p>
           <label
-            >关闭主窗口时<select v-model="draft.closeBehavior" :disabled="app.busy || dataBusy">
+            >关闭悬浮工作台时<select v-model="draft.closeBehavior" :disabled="app.busy || dataBusy">
               <option value="hide">隐藏到系统托盘</option>
               <option value="exit">退出 TaskDock</option>
             </select></label
@@ -254,6 +273,15 @@ onUnmounted(() => {
         class="settings-page"
       >
         <DataManagement @busy="dataBusy = $event" />
+      </section>
+      <section
+        v-show="tab === 'reminders'"
+        id="settings-page-reminders"
+        role="tabpanel"
+        aria-labelledby="settings-tab-reminders"
+        class="settings-page"
+      >
+        <ReminderCenter @open="openReminderTask" />
       </section>
       <div class="dialog-actions">
         <AppButton

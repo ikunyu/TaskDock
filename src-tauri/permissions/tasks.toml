@@ -15,13 +15,13 @@ commands.allow = ["set_task_status"]
 
 [[permission]]
 identifier = "tasks-edit"
-description = "Main-window aggregate editing, confirmed permanent deletion and category management"
+description = "Task editor aggregate editing, confirmed permanent deletion and category management"
 commands.allow = ["update_task", "save_category", "delete_category", "purge_task"]
 
 [[permission]]
 identifier = "schedule-edit"
-description = "Main-window reminder actions and notification task navigation"
-commands.allow = ["reminder_action", "take_notification_task"]
+description = "Snooze or dismiss reminders from appropriate tool windows"
+commands.allow = ["reminder_action"]
 
 [[permission]]
 identifier = "tasks-purge"
