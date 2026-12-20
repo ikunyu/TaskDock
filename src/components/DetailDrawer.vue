@@ -258,6 +258,12 @@ async function remove() {
         :busy="store.busy"
         :start-date="deadlineDate"
         :start-visible="!task"
+        :following-date-changed="
+          !!task?.schedule?.seriesId &&
+          draft.repeatScope === 'following' &&
+          deadlineDate !== savedDeadline.date &&
+          deadlineDate !== task.plannedDate
+        "
         @update:model-value="draft.schedule = $event"
         @update:start-date="setDeadlineDate"
       />
