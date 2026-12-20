@@ -185,49 +185,62 @@ pub fn fullscreen_active(app: &AppHandle) -> bool {
 pub fn topmost_value(app: &AppHandle, prefs: &DesktopSettings) -> bool {
     prefs.widget_topmost && !fullscreen_active(app)
 }
-/// Apply the full-screen state and only touch the widget when it flips.
-fn apply_fullscreen(app: &AppHandle, active: bool) {
+fn apply_fullscreen(app: &AppHandle) {
     let rt = app.state::<DesktopRuntime>();
-    if rt.fullscreen.swap(active, Ordering::SeqCst) == active {
+    let Ok(_gate) = rt.gate.lock() else { return };
+    let Some(widget) = app.get_webview_window("widget") else { return };
+    let Some(active) = native::fullscreen_foreground(&widget) else { return };
+    let previous = rt.fullscreen.load(Ordering::SeqCst);
+    if previous == active {
         return;
     }
-    if let Ok(prefs) = service(app).settings() {
-        let _gate = rt.gate.lock();
-        if let Some(w) = app.get_webview_window("widget") {
-            let topmost = prefs.desktop.widget_topmost && !active;
-            if let Err(e) = native::ensure_topmost(&w, topmost) {
-                log::warn!("widget topmost update failed: {e}");
-            }
-        }
-        if let Err(e) = super::lock_control::sync(app, &prefs.desktop) {
-            log::warn!("widget lock sync failed: {}", e.message);
+    let Ok(prefs) = service(app).settings() else { return };
+    if let Err(e) = native::ensure_topmost(&widget, prefs.desktop.widget_topmost && !active) {
+        log::warn!("widget topmost update failed: {e}");
+        return;
+    }
+    #[cfg(windows)]
+    if active && prefs.desktop.widget_topmost {
+        if let Err(e) = native::lower_for_fullscreen(&widget) {
+            log::warn!("widget z-order update failed: {e}");
         }
     }
+    rt.fullscreen.store(active, Ordering::SeqCst);
+    if let Err(e) = super::lock_control::sync(app, &prefs.desktop) {
+
+        log::warn!("widget lock sync failed: {}", e.message);
+    }
 }
-/// Windows tells us when the foreground window changes or a window is resized or
-/// moved, so no timer is needed: the watcher sleeps in a channel receive and the
-/// state is read once per burst of events.
+
 fn watch_fullscreen(app: AppHandle) {
     std::thread::spawn(move || {
         let events = native::fullscreen_events();
-        // A full-screen app may already be running when TaskDock starts.
-        apply_fullscreen(&app, native::fullscreen_foreground());
+        apply_fullscreen(&app);
+        let mut settling = true;
         loop {
-            if events.recv().is_err() {
+            let changed = if settling {
+                match events.recv_timeout(Duration::from_millis(350)) {
+                    Ok(()) => true,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                if events.recv().is_err() {
+                    return;
+                }
+                true
+            };
+            // Recheck after the final event: some players remove their window
+            // frame only at the end of a resize animation.
+            if changed {
+                std::thread::sleep(Duration::from_millis(80));
+                let _ = events.try_recv();
+            }
+            if app.state::<DesktopRuntime>().quitting.load(Ordering::SeqCst) {
                 return;
             }
-            // Coalesce the burst and let a resize finish before reading state.
-            while events.try_recv().is_ok() {}
-            std::thread::sleep(Duration::from_millis(150));
-            while events.try_recv().is_ok() {}
-            if app
-                .state::<DesktopRuntime>()
-                .quitting
-                .load(Ordering::SeqCst)
-            {
-                return;
-            }
-            apply_fullscreen(&app, native::fullscreen_foreground());
+            apply_fullscreen(&app);
+            settling = changed;
         }
     });
 }

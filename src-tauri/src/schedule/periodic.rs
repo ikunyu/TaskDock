@@ -81,7 +81,16 @@ pub fn sync(
     // edits preserve delivered IDs/state and never re-send the same occurrence.
     tx.execute("UPDATE reminders SET state='cancelled' WHERE task_id=?1 AND slot GLOB 'periodic:*' AND substr(slot,1,?2)<>?3 AND state IN('pending','notified')",params![id,prefix.len() as i64,prefix])?;
     let mut wanted = vec![];
-    if deadline.is_none_or(|end| now <= end) {
+    // A tick usually arrives a few seconds after the cutoff. Deliver the last
+    // scheduled reminder once, including a slot exactly at the deadline.
+    let due_pending: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM reminders WHERE task_id=?1 AND state='pending'
+         AND slot GLOB 'periodic:*' AND scheduled_at<=?2)",
+        params![id, stamp(now)],
+        |row| row.get(0),
+    )?;
+    if due_pending || deadline.is_none_or(|end| now <= end) {
+        let now = deadline.map_or(now, |end| now.min(end));
         let elapsed = match repeat.unit {
             ReminderUnit::Days => (now.with_timezone(&Local).date_naive()
                 - first.with_timezone(&Local).date_naive())
