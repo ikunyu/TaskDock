@@ -139,7 +139,11 @@ pub fn fullscreen_foreground(widget: &tauri::WebviewWindow) -> Option<bool> {
             && origin.y <= screen.top + 2
             && origin.x + client.right >= screen.right - 2
             && origin.y + client.bottom >= screen.bottom - 2;
-        Some(covers_screen && !framed_maximized)
+        // A player may retain its frame flags but extend beyond the work area.
+        let work = info.rcWork;
+        let reserved = screen.bottom - work.bottom > 2 || work.top - screen.top > 2
+            || screen.right - work.right > 2 || work.left - screen.left > 2;
+        Some(covers_screen && (!framed_maximized || reserved))
     }
 }
 #[cfg(not(windows))]
@@ -168,22 +172,49 @@ pub fn ensure_topmost(window: &tauri::WebviewWindow, topmost: bool) -> tauri::Re
     }
     window.set_always_on_top(topmost)
 }
-/// Removing WS_EX_TOPMOST alone can leave a window first in the regular
-/// z-order, above a borderless player that already has focus.
+/// Suppress composition without changing visibility, activation or z-order.
 #[cfg(windows)]
-pub fn lower_for_fullscreen(window: &tauri::WebviewWindow) -> tauri::Result<()> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOOWNERZORDER,
+pub fn cloak(window: &tauri::WebviewWindow, hidden: bool) -> tauri::Result<()> {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    let hwnd = window.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+    let value = i32::from(hidden);
+    // SAFETY: this is our own top-level HWND and a live Win32 BOOL.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            std::ptr::addr_of!(value).cast(),
+            std::mem::size_of_val(&value) as u32,
+        )
     };
-    on_window_thread(window, |target| {
-        let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
-        // SAFETY: only reposition our own live window in the z-order.
-        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
-        if unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags) } == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        Ok(())
-    })
+    if result < 0 {
+        return Err(std::io::Error::other(format!("DWM cloak failed: {result:#x}")).into());
+    }
+    Ok(())
+}
+
+/// Showing a cloaked HWND must not activate it and end fullscreen detection.
+pub fn show_widget(window: &tauri::WebviewWindow, suppressed: bool) -> tauri::Result<()> {
+    #[cfg(windows)]
+    if suppressed {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_NOOWNERZORDER, SWP_SHOWWINDOW,
+        };
+        return on_window_thread(window, |target| {
+            let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
+                | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+            // SAFETY: only show our own HWND, without changing focus or stacking.
+            if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            Ok(())
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = suppressed;
+    window.show()
 }
 
 pub fn lock_control_style(window: &tauri::WebviewWindow) -> tauri::Result<()> {

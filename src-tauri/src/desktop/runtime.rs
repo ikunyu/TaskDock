@@ -36,8 +36,9 @@ pub struct DesktopRuntime {
     widget_locked: AtomicBool,
     widget_layout: Mutex<WidgetLayout>,
     /// Set while a full-screen application owns the foreground; the widget then
-    /// gives up its topmost slot instead of floating over video or a game.
+    /// is temporarily hidden by DWM without changing the saved visibility.
     fullscreen: AtomicBool,
+    lock_sync_pending: AtomicBool,
 }
 #[derive(Clone)]
 struct WidgetLayout {
@@ -161,10 +162,10 @@ pub fn set_widget_layout(
     let at = safe.as_ref().map(|p| (p.x, p.y));
     let prefs = service(app).settings().map_err(AppError::service)?;
     let operation =
-        apply_widget_layout(&w, &next, at).and_then(|_| style_widget(app, &w, &prefs.desktop));
+        apply_widget_layout(&w, &next, at).and_then(|_| style_widget(&w, &prefs.desktop));
     if let Err(error) = operation {
         let _ = apply_widget_layout(&w, &previous, Some((position.x, position.y)));
-        let _ = style_widget(app, &w, &prefs.desktop);
+        let _ = style_widget(&w, &prefs.desktop);
         *layout = previous;
         return Err(error);
     }
@@ -180,34 +181,24 @@ pub fn fullscreen_active(app: &AppHandle) -> bool {
         .fullscreen
         .load(Ordering::SeqCst)
 }
-/// The topmost value the widget should actually have right now: the saved
-/// preference, minus the temporary suppression while another app is full screen.
-pub fn topmost_value(app: &AppHandle, prefs: &DesktopSettings) -> bool {
-    prefs.widget_topmost && !fullscreen_active(app)
-}
 fn apply_fullscreen(app: &AppHandle) {
     let rt = app.state::<DesktopRuntime>();
     let Ok(_gate) = rt.gate.lock() else { return };
     let Some(widget) = app.get_webview_window("widget") else { return };
     let Some(active) = native::fullscreen_foreground(&widget) else { return };
     let previous = rt.fullscreen.load(Ordering::SeqCst);
-    if previous == active {
-        return;
-    }
-    let Ok(prefs) = service(app).settings() else { return };
-    if let Err(e) = native::ensure_topmost(&widget, prefs.desktop.widget_topmost && !active) {
-        log::warn!("widget topmost update failed: {e}");
+    if previous == active && !rt.lock_sync_pending.load(Ordering::SeqCst) {
         return;
     }
     #[cfg(windows)]
-    if active && prefs.desktop.widget_topmost {
-        if let Err(e) = native::lower_for_fullscreen(&widget) {
-            log::warn!("widget z-order update failed: {e}");
-        }
+    if let Err(e) = native::cloak(&widget, active) {
+        log::warn!("widget fullscreen transition failed: {e}");
+        return;
     }
     rt.fullscreen.store(active, Ordering::SeqCst);
-    if let Err(e) = super::lock_control::sync(app, &prefs.desktop) {
-
+    let sync = super::lock_control::sync_current(app);
+    rt.lock_sync_pending.store(sync.is_err(), Ordering::SeqCst);
+    if let Err(e) = sync {
         log::warn!("widget lock sync failed: {}", e.message);
     }
 }
@@ -248,12 +239,11 @@ fn watch_fullscreen(app: AppHandle) {
 /// Both can be lost when the extended window style is rewritten or when the
 /// startup apply runs before the widget window exists.
 fn style_widget(
-    app: &AppHandle,
     w: &tauri::WebviewWindow,
     prefs: &DesktopSettings,
 ) -> Result<(), AppError> {
     native::widget_style(w, prefs.widget_opacity, prefs.widget_locked).map_err(internal)?;
-    native::ensure_topmost(w, topmost_value(app, prefs)).map_err(internal)
+    native::ensure_topmost(w, prefs.widget_topmost).map_err(internal)
 }
 fn service(app: &AppHandle) -> Arc<LocalService> {
     app.state::<Arc<LocalService>>().inner().clone()
@@ -426,11 +416,14 @@ pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     if let Some(p) = geometry::fit(label, saved.as_ref(), &areas(app)?) {
         apply_placement(app, &p)?;
     }
+    if label == "widget" && fullscreen_active(app) {
+        return native::show_widget(&w, true).map_err(internal);
+    }
     w.unminimize().map_err(internal)?;
     w.show().map_err(internal)?;
     if label == "widget" {
         let prefs = service(app).settings().map_err(AppError::service)?;
-        style_widget(app, &w, &prefs.desktop)?;
+        style_widget(&w, &prefs.desktop)?;
         super::lock_control::sync(app, &prefs.desktop)?;
     }
     if label != "widget"
@@ -450,10 +443,10 @@ fn apply_widget(app: &AppHandle, p: &DesktopSettings) -> Result<(), AppError> {
     let w = app
         .get_webview_window("widget")
         .ok_or_else(|| internal("widget missing"))?;
-    w.set_always_on_top(topmost_value(app, p))
+    w.set_always_on_top(p.widget_topmost)
         .map_err(internal)?;
     if p.widget_visible {
-        w.show().map_err(internal)?;
+        native::show_widget(&w, fullscreen_active(app)).map_err(internal)?;
     } else {
         w.hide().map_err(internal)?;
     }
@@ -630,7 +623,7 @@ pub fn visibility(app: &AppHandle, visible: bool) -> Result<(), AppError> {
     let prefs = service(app).settings().map_err(AppError::service)?;
     let result = (|| {
         if visible {
-            w.show().map_err(internal)?;
+            native::show_widget(&w, fullscreen_active(app)).map_err(internal)?;
         } else {
             w.hide().map_err(internal)?;
         }
@@ -650,7 +643,7 @@ pub fn visibility(app: &AppHandle, visible: bool) -> Result<(), AppError> {
     let snapshot = match result {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            let rollback = if previous { w.show() } else { w.hide() };
+            let rollback = if previous { native::show_widget(&w, fullscreen_active(app)) } else { w.hide() };
             if let Err(e) = rollback {
                 log::warn!("widget visibility rollback failed: {e}");
             }
@@ -755,6 +748,8 @@ pub fn initialize(app: AppHandle, background: bool) {
         if let Err(e) = restore(&app, false) {
             warn(&app, e.message);
         }
+        // Resolve the initial monitor after placement, before making the widget visible.
+        apply_fullscreen(&app);
         if let Err(e) = apply_widget(&app, &settings.desktop) {
             warn(&app, e.message);
         }
