@@ -94,7 +94,7 @@ pub fn sync(app: &AppHandle, prefs: &DesktopSettings) -> Result<(), AppError> {
     // preference can be stale (hide + reopen through the tray), and honouring it
     // hid the only clickable target, so the widget stayed locked for good.
     let Some(bounds) = bounds.filter(|_| {
-        prefs.widget_locked && control.ready.load(Ordering::SeqCst)
+        !super::runtime::fullscreen_active(app) && prefs.widget_locked && control.ready.load(Ordering::SeqCst)
     }) else {
         return window.hide().map_err(AppError::internal);
     };
@@ -132,7 +132,7 @@ pub fn sync(app: &AppHandle, prefs: &DesktopSettings) -> Result<(), AppError> {
         ))
         .map_err(AppError::internal)?;
     window
-        .set_always_on_top(super::runtime::topmost_value(app, prefs))
+        .set_always_on_top(prefs.widget_topmost)
         .map_err(AppError::internal)?;
     window.show().map_err(AppError::internal)?;
     native::lock_control_style(&window).map_err(AppError::internal)
