@@ -17,7 +17,7 @@ import {
 
 export const nativeMode = isTauri();
 let preview: BootstrapSnapshot = {
-  appVersion: '1.4.5',
+  appVersion: '2.0.0',
   schemaVersion: 0,
   desktop: defaultDesktopSettings(),
   theme: 'system',
@@ -64,8 +64,8 @@ export const bridge = {
             ? invoke('unlock_widget')
             : invoke('widget_window_action', { action })
       : Promise.reject({ code: 'DESKTOP_REQUIRED', message: '此操作需要 Windows 桌面版。' }),
-  widgetLayout: (expanded: boolean, width: number, height: number): Promise<void> =>
-    nativeMode ? invoke('set_widget_layout', { expanded, width, height }) : Promise.resolve(),
+  widgetLayout: (expanded: boolean, width: number, height: number, textOnly = false): Promise<void> =>
+    nativeMode ? invoke('set_widget_layout', { expanded, width, height, textOnly }) : Promise.resolve(),
   widgetLockBounds: (bounds: {
     x: number;
     y: number;

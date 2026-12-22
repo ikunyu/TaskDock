@@ -7,6 +7,7 @@ const paths: Record<string, string> = {
   inbox: 'm3 5-1 14h20L21 5H3Zm0 8h5l2 3h4l2-3h5',
   done: 'm8 12 3 3 5-6M21 12a9 9 0 1 1-5-8',
   plus: 'M12 5v14M5 12h14',
+  chevron: 'm5 9 7 7 7-7',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   close: 'm6 6 12 12M6 18 18 6',
   check: 'm5 12 4 4L19 6',

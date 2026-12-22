@@ -113,21 +113,10 @@ html[data-window='widget'] #app {
 .widget-group + .widget-group {
   margin-top: 8px;
 }
-/* Expanded: every group is a framed block and every task a smaller frame. */
-.window-widget .widget-layout:not(.widget-collapsed) .widget-group {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 4px 6px 6px;
-}
-.window-widget .widget-layout:not(.widget-collapsed) .widget-group .task-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-}
 .window-widget .widget-layout:not(.widget-collapsed) .task-compact {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1px 8px;
+  border:0;
+  padding:2px 0 2px 5px;
+  min-height:32px;
 }
 /* Collapsed: groups are split by a rule and tasks only by spacing. */
 .widget-collapsed .widget-group + .widget-group {
@@ -337,13 +326,6 @@ html[data-window='editor'] body {
 }
 
 
-/* The clipped scrollbar strip reveals the page background; match the surface so
-   it reads as part of the form instead of a grey gutter. */
-html[data-window='editor'] body,
-html[data-window='food'] body {
-  background: var(--surface);
-}
-
 /* Nothing to scroll: never draw a bar for a fully visible list. */
 .widget-scroll.widget-scroll-fit {
   overflow-y: hidden;
@@ -352,7 +334,4 @@ html[data-window='food'] body {
 html[data-window='widget'], html[data-window='widget'] body,
 html[data-window='widget'] #app, .application.window-widget {
   background: transparent;
-}
-.window-widget .widget-layout.widget-shell {
-  background: color-mix(in srgb, var(--surface) var(--widget-bg, 100%), transparent);
 }

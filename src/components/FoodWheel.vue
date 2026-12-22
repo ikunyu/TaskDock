@@ -1,6 +1,5 @@
 ﻿<script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import AppButton from './AppButton.vue';
 import AppIcon from './AppIcon.vue';
 import { FOOD_OPTIONS, FOOD_PLACES, FOOD_PRICES, type FoodOption } from '../data/food-options';
 
@@ -20,38 +19,35 @@ const options = computed(() =>
   ),
 );
 const segment = computed(() => 360 / Math.max(options.value.length, 1));
+const colors = ['#91dacf', '#d5ecff', '#ffe0aa', '#afeae8', '#b9d3f2', '#ffc9b1'];
+const duration = ref(0);
+const candidates = ref<HTMLElement>();
 const wheelStyle = computed(() => {
-  if (!options.value.length) return { background: 'var(--surface)', transform: 'none' };
-  const stops = options.value.map(
-    (_, i) =>
-      `${i % 2 ? 'transparent' : 'rgba(120, 120, 128, 0.09)'} ${i * segment.value}deg ${(i + 1) * segment.value}deg`,
-  );
+  const stops = options.value.map((item, i) => {
+    const fill = item === picked.value ? '#ffab62' : colors[i % colors.length];
+    return fill + ' ' + i * segment.value + 'deg ' + (i + 1) * segment.value + 'deg';
+  });
   return {
-    background: `conic-gradient(${stops.join(', ')})`,
-    transform: `rotate(${rotation.value}deg)`,
+    background: stops.length ? 'conic-gradient(' + stops.join(',') + ')' : 'var(--fill)',
+    transform: 'rotate(' + rotation.value + 'deg)',
+    transitionDuration: duration.value + 'ms',
   };
 });
-const highlight = computed(() => {
-  const index = options.value.findIndex((item) => item === picked.value);
-  if (index < 0) return 'none';
-  return `conic-gradient(from ${index * segment.value}deg, var(--accent-soft) 0deg ${segment.value}deg, transparent ${segment.value}deg 360deg)`;
-});
-const ticks = computed(() =>
-  options.value.length > 40
-    ? []
-    : options.value.map((_, i) => ({ transform: `rotate(${i * segment.value}deg)` })),
-);
-
+const result = computed(() => (options.value.length === 1 ? options.value[0] : picked.value));
+const number = (i: number) => String(i + 1).padStart(2, '0');
 function reset() {
   window.clearTimeout(timer);
   spinning.value = false;
+  duration.value = 0;
   rotation.value = 0;
+  candidates.value?.scrollTo({ top: 0 });
   picked.value = null;
 }
 watch([place, price], reset);
 
 function spin() {
   if (spinning.value || options.value.length < 2) return;
+  duration.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 3200;
   spinning.value = true;
   picked.value = null;
   const index = Math.floor(Math.random() * options.value.length);
@@ -62,211 +58,346 @@ function spin() {
   timer = window.setTimeout(() => {
     spinning.value = false;
     picked.value = options.value[index] ?? null;
-  }, 3400);
+    requestAnimationFrame(() =>
+      candidates.value?.querySelector('.picked')?.scrollIntoView({ block: 'nearest' }),
+    );
+  }, duration.value);
 }
 onUnmounted(() => window.clearTimeout(timer));
 </script>
 <template>
   <section class="food-wheel">
+    <header>
+      <h2>今天吃什么？</h2>
+      <span>{{ options.length }} 家可选</span>
+    </header>
     <div class="wheel-filters">
       <label
         >位置<select v-model="place" :disabled="spinning">
-          <option value="全部">全部</option>
+          <option value="全部">全部位置</option>
           <option v-for="item in FOOD_PLACES" :key="item" :value="item">{{ item }}</option>
         </select></label
       >
-      <label
-        >价格<select v-model="price" :disabled="spinning">
-          <option value="全部">全部</option>
-          <option v-for="item in FOOD_PRICES" :key="item" :value="item">{{ item }}</option>
-        </select></label
-      >
+      <div class="prices" role="group" aria-label="价格">
+        <button
+          v-for="p in ['全部', ...FOOD_PRICES]"
+          :key="p"
+          :disabled="spinning"
+          :aria-pressed="price === p"
+          @click="price = p"
+        >
+          {{ p === '全部' ? '不限' : p + '价' }}
+        </button>
+      </div>
     </div>
     <div class="wheel-stage">
-      <div class="wheel-pointer" aria-hidden="true" />
-      <div class="wheel" :style="wheelStyle" role="img" aria-label="今天吃什么转盘">
-        <div class="wheel-highlight" :style="{ background: highlight }" />
-        <div v-for="(tick, i) in ticks" :key="`t${i}`" class="wheel-tick" :style="tick" />
+      <div class="wheel-pointer" aria-hidden="true"></div>
+      <div class="wheel" :style="wheelStyle" aria-hidden="true">
+        <div
+          v-for="(item, i) in options"
+          :key="i"
+          class="sector"
+          :style="{ transform: 'rotate(' + i * segment + 'deg)' }"
+        >
+          <div class="sector-label" :style="{ transform: 'rotate(' + segment / 2 + 'deg)' }">
+            <span v-if="options.length > 10">{{ number(i) }}</span>
+            <span v-else class="shop">{{ item.name }}</span>
+          </div>
+        </div>
       </div>
       <button class="wheel-hub" :disabled="spinning || options.length < 2" @click="spin">
-        <AppIcon name="food" :size="20" />
+        <AppIcon name="food" :size="24" /><span>{{
+          spinning
+            ? '转动中'
+            : !options.length
+              ? '暂无'
+              : options.length === 1
+                ? '仅一家'
+                : picked
+                  ? '再转一次'
+                  : '转一下'
+        }}</span>
       </button>
     </div>
-    <div class="wheel-panel">
-      <p class="wheel-result" :class="{ active: !!picked }">
-        {{ picked?.name ?? (spinning ? '转动中…' : options.length ? '还没有结果' : '这个条件下没有店') }}
-      </p>
-      <p v-if="picked" class="wheel-sub">{{ picked.place }} · {{ picked.price }}价</p>
-      <AppButton variant="primary" :disabled="spinning || options.length < 2" @click="spin">{{
-        spinning ? '转动中…' : '开始转'
-      }}</AppButton>
-      <p class="wheel-hint">当前条件 {{ options.length }} 家 · 选项来自「吃什么.xlsx」</p>
-      <ul v-if="options.length" class="wheel-candidates">
-        <li v-for="item in options" :key="item.name" :class="{ picked: item === picked }">
-          {{ item.name }}
-        </li>
-      </ul>
+    <div class="wheel-panel" role="status" aria-live="polite">
+      <strong>{{
+        result?.name ??
+        (spinning ? '正在挑选…' : options.length ? '点转盘中心开始' : '没有符合条件的店')
+      }}</strong>
+      <small v-if="result">{{ result.place }} · {{ result.price }}价</small>
+      <small v-else-if="!options.length">试试其他位置或价格</small>
     </div>
+    <ul v-if="options.length" class="wheel-candidates" ref="candidates" aria-label="候选餐厅">
+      <li
+        v-for="(item, i) in options"
+        :key="i"
+        :class="{ picked: item === result }"
+        :title="item.name + ' · ' + item.place + ' · ' + item.price + '价'"
+      >
+        <span>{{ number(i) }}</span
+        >{{ item.name }}
+      </li>
+    </ul>
   </section>
 </template>
 <style scoped>
 .food-wheel {
-  --hairline: rgba(120, 120, 128, 0.18);
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  padding: 4px 0 0;
+  width: 100%;
+  gap: 14px;
   min-height: 0;
+  align-items: center;
+}
+header,
+.wheel-filters {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+header h2 {
+  font-size: 21px;
+  margin: 0;
+  letter-spacing: 0.03em;
+}
+header span,
+.wheel-filters label {
+  font-size: 12px;
+  color: var(--muted);
 }
 .wheel-filters {
-  display: flex;
-  gap: 12px;
-  width: 100%;
-  max-width: 420px;
+  background: var(--tool-card);
+  border-radius: 16px;
+  border: 1px solid var(--tool-edge);
+  padding: 9px 12px;
 }
 .wheel-filters label {
   display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted);
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
 .wheel-filters select {
-  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--fill);
+  border: 0;
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 8px;
+}
+.wheel-filters option {
+  background: var(--surface);
+}
+.prices {
+  display: flex;
+  gap: 2px;
+}
+.prices button {
+  padding: 8px 10px;
+  color: var(--muted);
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.prices button:hover {
+  background: var(--fill);
+}
+.prices button[aria-pressed='true'] {
+  background: var(--accent);
+  color: white;
 }
 .wheel-stage {
   position: relative;
-  width: 280px;
-  height: 280px;
   display: grid;
+  grid-template: 100% / 100%;
   place-items: center;
+  width: min(94%, clamp(230px, 46vh, 356px));
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff, #d9ecf5 60%, #f7ffff);
+  box-shadow:
+    0 12px 26px -9px #18466340,
+    inset 0 1px 3px white,
+    0 0 0 1px #43829727;
+  margin-top: 3px;
+  container-type: inline-size;
 }
 .wheel-pointer {
   position: absolute;
-  top: -6px;
+  z-index: 2;
+  top: -9px;
   left: 50%;
-  z-index: 3;
-  width: 12px;
-  height: 12px;
   translate: -50% 0;
-  rotate: 45deg;
-  border-radius: 3px;
-  background: var(--accent);
+  width: 23px;
+  height: 23px;
+  filter: drop-shadow(0 2px 2px #62361a42);
+}
+.wheel-pointer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#fa9755, #ed6637);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  border-radius: 6px;
+}
+.wheel-pointer::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: white;
 }
 .wheel {
   position: absolute;
-  inset: 0;
+  inset: 3%;
   border-radius: 50%;
   overflow: hidden;
-  background-color: var(--surface);
-  border: 1px solid var(--hairline);
-  transition: transform 3.4s cubic-bezier(0.16, 0.66, 0.09, 1);
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.15, 0.63, 0.12, 1);
+  box-shadow: inset 0 0 14px #234e7124;
 }
-.wheel-highlight {
-  position: absolute;
-  inset: 0;
-  transition: background 0.2s ease;
-}
-.wheel-tick {
+.sector,
+.sector-label {
   position: absolute;
   inset: 0;
 }
-.wheel-tick::after {
+.sector::before {
   content: '';
   position: absolute;
   left: 50%;
-  top: 0;
-  width: 1px;
   height: 50%;
-  background: var(--hairline);
+  width: 1px;
+  background: #fff9;
+}
+.sector-label span {
+  position: absolute;
+  top: 4%;
+  left: 50%;
+  translate: -50% 0;
+  font:
+    600 clamp(9px, 3.5cqw, 13px)/1 'Segoe UI',
+    sans-serif;
+  color: #163e53;
+  font-variant-numeric: tabular-nums;
+}
+.sector-label .shop {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.04em;
+  font-size: min(14px, 4.25cqw);
+  white-space: nowrap;
+  max-height: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wheel-hub {
   position: relative;
-  z-index: 2;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  border: 1px solid var(--hairline);
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  background: var(--surface);
-  cursor: pointer;
-  transition: transform 0.16s ease;
-}
-.wheel-hub:hover:not(:disabled) {
-  transform: scale(1.04);
-}
-.wheel-hub:disabled {
-  cursor: progress;
-  color: var(--muted);
-}
-.wheel-panel {
+  padding: 0;
+  white-space: nowrap;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 3px;
+  width: 29%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 4px solid #ffffffeb;
+  background: linear-gradient(155deg, #10b6b5, #007384);
+  color: #fff;
+  box-shadow: 0 4px 14px #10344540;
+  transition: transform 0.16s;
+  font-size: clamp(11px, 4cqw, 14px);
+  font-weight: 600;
+}
+.wheel-hub:hover:enabled {
+  transform: scale(1.045);
+}
+.wheel-hub:active:enabled {
+  transform: scale(0.96);
+}
+.wheel-hub:disabled {
+  opacity: 1;
+}
+.wheel-panel {
+  display: grid;
   text-align: center;
+  min-height: 49px;
+  align-content: center;
+  gap: 3px;
 }
-.wheel-result {
-  margin: 0;
-  min-height: 40px;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--muted);
-}
-.wheel-result.active {
+.wheel-panel strong {
+  font-size: 19px;
   color: var(--text);
 }
-.wheel-sub {
-  margin: 0;
+.wheel-panel small {
   color: var(--muted);
-  font-size: 13px;
-}
-.wheel-hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
 }
 .wheel-candidates {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  flex: 0 1 auto;
-  max-height: 132px;
-  min-height: 0;
-  /* A chip cloud reads better without a bar; the wheel spins over it. */
-  scrollbar-width: none;
-  width: 100%;
-  max-width: 460px;
-  margin: 4px 0 0;
-  padding: 0;
-  overflow: auto;
+  gap: 7px;
   list-style: none;
-}
-
-.wheel-candidates::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
+  overflow: auto;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  align-content: start;
+  justify-content: center;
 }
 .wheel-candidates li {
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--hairline);
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
   font-size: 12px;
-  white-space: nowrap;
+  background: var(--tool-card);
+  border: 1px solid var(--tool-edge);
+  border-radius: 10px;
 }
-.wheel-candidates li.picked {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+.wheel-candidates li span {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.wheel-candidates .picked {
+  background: #ffdfb9;
+  color: #573119;
+  border-color: #ffa35c;
+  font-weight: 600;
+}
+.picked span {
+  color: inherit;
+}
+@media (max-width: 520px) {
+  .prices button {
+    padding: 7px 6px;
+  }
+  .wheel-filters {
+    gap: 5px;
+    padding: 8px;
+  }
+}
+@media (max-height: 580px) {
+  .food-wheel {
+    gap: 9px;
+  }
+  .wheel-panel {
+    min-height: 40px;
+  }
+  .wheel-stage {
+    width: 226px;
+  }
 }
 </style>

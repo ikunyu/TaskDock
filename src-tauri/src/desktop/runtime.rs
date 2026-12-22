@@ -37,6 +37,7 @@ pub struct DesktopRuntime {
     widget_topmost: AtomicBool,
     always_above: AtomicBool,
     frosted: AtomicBool,
+    text_only: AtomicBool,
     // Zero disables snap, otherwise the value is gap in DIP plus one.
     snap: AtomicU8,
     widget_layout: Mutex<WidgetLayout>,
@@ -112,6 +113,7 @@ pub fn set_widget_layout(
     expanded: bool,
     width: f64,
     height: f64,
+    text_only: bool,
 ) -> Result<(), AppError> {
     if !width.is_finite()
         || !(120.0..=900.0).contains(&width)
@@ -175,6 +177,7 @@ pub fn set_widget_layout(
         &w,
         prefs.desktop.snap_edges.then_some(prefs.desktop.snap_gap),
         Some(dimensions),
+        None,
     )
     .map_err(internal)?
     .or(at);
@@ -187,6 +190,8 @@ pub fn set_widget_layout(
         return Err(error);
     }
     *layout = next;
+    rt.text_only.store(text_only, Ordering::SeqCst);
+    sync_material(&rt, &w, prefs.desktop.frosted);
     super::lock_control::sync(app, &prefs.desktop)?;
     Ok(())
 }
@@ -347,7 +352,7 @@ fn placement(window: &tauri::WebviewWindow) -> Option<Placement> {
     };
     if layout.as_ref().is_some_and(|l| !l.expanded) {
         if let Some(gap) = rt.snap.load(Ordering::SeqCst).checked_sub(1) {
-            if let Ok(Some((x, y))) = super::snap::target(window, Some(gap), Some((width, height)))
+            if let Ok(Some((x, y))) = super::snap::target(window, Some(gap), Some((width, height)), None)
             {
                 p.x = x;
                 p.y = y;
@@ -484,6 +489,13 @@ pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     }
     Ok(())
 }
+// Both settings changes and layout changes must respect the current presentation.
+fn sync_material(rt: &DesktopRuntime, w: &tauri::WebviewWindow, frosted: bool) {
+    let enabled = frosted && !rt.text_only.load(Ordering::SeqCst);
+    if rt.frosted.load(Ordering::SeqCst) != enabled && native::material(w, enabled) {
+        rt.frosted.store(enabled, Ordering::SeqCst);
+    }
+}
 fn apply_widget(
     app: &AppHandle,
     p: &DesktopSettings,
@@ -512,6 +524,17 @@ fn apply_widget(
             }
         }
     }
+    #[cfg(windows)]
+    if previous.is_none_or(|old| old.snap_edges != p.snap_edges || old.snap_gap != p.snap_gap) {
+        let gap = p.snap_edges.then_some(p.snap_gap);
+        super::snap::configure(&w, gap).map_err(internal)?;
+        if let Some(old) = previous.filter(|_| p.snap_edges) {
+            let prior = old.snap_edges.then_some(old.snap_gap);
+            if let Some((x,y))=super::snap::target(&w,gap,None,prior).map_err(internal)? {
+                w.set_position(PhysicalPosition::new(x,y)).map_err(internal)?;
+            }
+        }
+    }
     rt.snap.store(
         if p.snap_edges { p.snap_gap + 1 } else { 0 },
         Ordering::SeqCst,
@@ -529,8 +552,17 @@ fn apply_widget(
         super::lock_control::sync(app, p)?;
     }
     rt.widget_locked.store(p.widget_locked, Ordering::SeqCst);
-    if rt.frosted.load(Ordering::SeqCst) != p.frosted && native::material(&w, p.frosted) {
-        rt.frosted.store(p.frosted, Ordering::SeqCst);
+    sync_material(&rt, &w, p.frosted);
+    // Tool windows follow the saved blur preference independently of the
+    // widget's text-only presentation. Do not reset them on widget resizes.
+    if previous.map_or(p.frosted, |old| old.frosted != p.frosted) {
+        for label in ["editor", "settings", "quick-entry", "food"] {
+            if let Some(tool) = app.get_webview_window(label) {
+                if !native::material(&tool, p.frosted) {
+                    log::warn!("Could not update background for {label}");
+                }
+            }
+        }
     }
     Ok(())
 }

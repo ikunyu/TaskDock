@@ -1,0 +1,14 @@
+/* Shared by the workspace, its tool windows and the reminder capsule. */
+:root,
+main[data-theme] {
+  --glass: light-dark(#d7edff, #0b2138);
+  --glass-ink: light-dark(#0b2034, #eff9ff);
+  --glass-accent: light-dark(#009da9, #23c9cc);
+  --shine: light-dark(#ffffffc9, #ccecff48);
+  --field: light-dark(#f6fcff50, #c7e6ff19);
+  --track: light-dark(#ffffff9c, #c2e8ff38);
+  --clock: light-dark(#054b58, #97ffff);
+  --glass-light: linear-gradient(125deg, #ffffff27, transparent 38%, #73bde616 70%, #ffffff14);
+  --glass-rim:
+    inset 0 0 0 1px var(--shine), inset 1px 2px 4px var(--shine), inset 0 0 18px #c9edff36;
+}

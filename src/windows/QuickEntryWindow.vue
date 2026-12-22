@@ -33,12 +33,13 @@ function focusInput() {
   input.value?.focus();
 }
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
+  if (!event.isComposing && event.key === 'Escape') {
     event.preventDefault();
     void hide();
   }
 }
 async function save() {
+  if (store.busy || !store.ready) return;
   store.tick();
   error.value = '';
   success.value = '';
@@ -94,12 +95,12 @@ onUnmounted(() => {
 </script>
 <template>
   <form class="quick-layout" @submit.prevent="save">
-    <header class="section-heading">
-      <span class="mini-brand"><span class="brand-mark tiny">✓</span>快速输入</span
-      ><span class="phase-badge">安排一件要做的事</span>
+    <header class="tool-heading">
+      <h2>快速添加</h2>
+      <small>保存后可继续输入</small>
     </header>
-    <label for="quick-title" class="quick-label">有什么需要完成？</label
-    ><input
+    <input
+      aria-label="任务标题"
       id="quick-title"
       ref="input"
       v-model="title"
@@ -107,7 +108,7 @@ onUnmounted(() => {
       class="quick-input"
       maxlength="500"
       :disabled="store.busy"
-      placeholder="输入一个任务，按 Enter 保存…"
+      placeholder="想完成什么？"
       autocomplete="off"
     />
     <div class="quick-meta quick-options">

@@ -1,21 +1,49 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useWidgetPresentation } from '../services/widget-presentation';
 import { useAppStore } from '../stores/app';
 import { bridge, nativeMode } from '../services/bridge';
 import { toAppError } from '../services/errors';
 import DialogFrame from './DialogFrame.vue';
 import AppButton from './AppButton.vue';
 import ThemeSelect from './ThemeSelect.vue';
-import { widgetFontOptions } from '../desktop-types';
+import { frostedOpacityLimit, widgetFontOptions, type DesktopSettings } from '../desktop-types';
 import DataManagement from './DataManagement.vue';
 import UpdatePanel from './UpdatePanel.vue';
 import ReminderCenter from './ReminderCenter.vue';
+const { textOnly, toggleMode } = useWidgetPresentation();
 const dataBusy = ref(false);
-const tab = ref<'desktop' | 'data' | 'status' | 'reminders'>('desktop');
+const groups = [
+  { id: 'desktop', label: '外观' },
+  { id: 'behavior', label: '窗口与快捷键' },
+  { id: 'reminders', label: '提醒' },
+  { id: 'data', label: '数据管理' },
+  { id: 'status', label: '关于' },
+] as const;
+const tab = ref<(typeof groups)[number]['id']>('desktop');
 const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false });
 const emit = defineEmits<{ close: [] }>();
 const app = useAppStore();
 const draft = reactive({ ...app.desktop });
+const changed = computed(() =>
+  (Object.keys(draft) as (keyof DesktopSettings)[]).some((key) => draft[key] !== app.desktop[key]),
+);
+const opacityMax = computed(() => (draft.frosted ? frostedOpacityLimit : 100));
+const opacity = computed({
+  get: () => Math.min(draft.widgetOpacity, opacityMax.value),
+  set: (v: number) => {
+    draft.widgetOpacity = v;
+  },
+});
+const page = ref<HTMLElement>();
+watch(
+  tab,
+  () => {
+    page.value?.scrollTo({ top: 0 });
+  },
+  { flush: 'post' },
+);
+let baseline = { ...app.desktop };
 const baseRevision = ref(app.revision);
 const error = ref(''),
   notice = ref('');
@@ -27,6 +55,21 @@ watch(
   { flush: 'sync' },
 );
 const stale = computed(() => baseRevision.value !== app.revision);
+// The settings window stays mounted while hidden. Merge changes from the widget
+// without overwriting local edits or advancing past a conflicting revision.
+watch([() => app.revision, () => app.desktop, draft], () => {
+  if (!stale.value) return;
+  const keys = Object.keys(baseline) as (keyof DesktopSettings)[];
+  const merged = { ...app.desktop };
+  for (const key of keys) {
+    if (draft[key] === baseline[key]) continue;
+    if (app.desktop[key] !== baseline[key] && draft[key] !== app.desktop[key]) return;
+    Object.assign(merged, { [key]: draft[key] });
+  }
+  baseline = { ...app.desktop };
+  baseRevision.value = app.revision;
+  Object.assign(draft, merged);
+});
 let timer: ReturnType<typeof setInterval> | undefined;
 let stopOpen: (() => void) | undefined;
 let disposed = false;
@@ -38,6 +81,7 @@ async function openReminderTask(taskId: string) {
   }
 }
 function reload() {
+  baseline = { ...app.desktop };
   Object.assign(draft, app.desktop);
   baseRevision.value = app.revision;
   error.value = '';
@@ -47,6 +91,15 @@ function resetFonts() {
   for (const font of widgetFontOptions) draft[font.key] = font.defaultValue;
 }
 async function save() {
+  if (
+    stale.value ||
+    app.busy ||
+    dataBusy.value ||
+    !changed.value ||
+    !nativeMode ||
+    !app.desktopStatus.ready
+  )
+    return;
   error.value = '';
   notice.value = '';
   if (
@@ -66,8 +119,7 @@ async function save() {
   }
   try {
     await app.saveDesktop({ ...draft }, baseRevision.value);
-    Object.assign(draft, app.desktop);
-    baseRevision.value = app.revision;
+    reload();
     notice.value = '桌面设置已保存并应用。';
   } catch (value) {
     error.value = toAppError(value).message;
@@ -121,12 +173,7 @@ onUnmounted(() => {
     <div class="desktop-settings">
       <div class="settings-tabs" role="tablist" aria-label="设置分组">
         <button
-          v-for="item in [
-            { id: 'desktop', label: '外观与桌面' },
-            { id: 'data', label: '数据管理' },
-            { id: 'reminders', label: '提醒' },
-            { id: 'status', label: '关于与运行状态' },
-          ] as const"
+          v-for="item in groups"
           :id="`settings-tab-${item.id}`"
           :key="item.id"
           type="button"
@@ -139,206 +186,261 @@ onUnmounted(() => {
           {{ item.label }}
         </button>
       </div>
-      <section
-        v-show="tab === 'desktop'"
-        id="settings-page-desktop"
-        role="tabpanel"
-        aria-labelledby="settings-tab-desktop"
-        class="settings-page"
-      >
-        <h3>外观</h3>
-        <ThemeSelect id="settings-appearance-theme" :disabled="dataBusy" />
-        <p class="muted small">外观立即保存；以下桌面设置点击保存后生效。</p>
-        <form @submit.prevent="save">
-          <h3>悬浮小组件</h3>
-          <div v-if="stale" class="note-card">
-            设置已在其他操作中更新，当前输入保留。<AppButton @click="reload"
-              >重新载入设置</AppButton
+      <div v-if="stale" class="note-card" role="alert">
+        同一设置已在其他窗口修改，当前输入已保留。<AppButton @click="reload"
+          >放弃草稿并重新载入</AppButton
+        >
+      </div>
+      <div ref="page" class="settings-body">
+        <form id="preferences" v-show="tab !== 'data' && tab !== 'status'" @submit.prevent="save">
+          <fieldset :disabled="app.busy || dataBusy">
+            <section
+              class="settings-page"
+              v-show="tab === 'desktop'"
+              id="settings-page-desktop"
+              role="tabpanel"
+              aria-labelledby="settings-tab-desktop"
             >
-          </div>
-          <label
-            >背景不透明度
-            {{ draft.frosted ? Math.min(draft.widgetOpacity, 85) : draft.widgetOpacity }}%<input
-              v-model.number="draft.widgetOpacity"
-              type="range"
-              min="20"
-              max="100"
-              step="1"
-              :disabled="app.busy || dataBusy"
-          /></label>
-          <label
-            >内容不透明度 {{ draft.textOpacity }}%
-            <input v-model.number="draft.textOpacity" type="range" min="20" max="100" />
-          </label>
-          <label class="setting-check"
-            ><input
-              v-model="draft.frosted"
-              type="checkbox"
-              :disabled="app.busy || dataBusy"
-            />磨砂玻璃背景</label
-          >
-          <small v-if="draft.frosted" class="muted">
-            磨砂需要开启 Windows「设置 → 个性化 → 颜色 → 透明效果」。磨砂开启时背景不透明度最高为
-            85%。
-          </small>
-          <label class="setting-check"
-            ><input v-model="draft.snapEdges" type="checkbox" />靠近屏幕边缘时吸附</label
-          >
-          <label v-if="draft.snapEdges"
-            >边缘间距 {{ draft.snapGap }} px · 拖动时按住 Shift 暂停吸附
-            <input v-model.number="draft.snapGap" type="range" min="0" max="32" />
-          </label>
-          <label v-for="font in widgetFontOptions" :key="font.key">
-            {{ font.label }}字号 {{ draft[font.key] }} px
-            <input
-              v-model.number="draft[font.key]"
-              type="range"
-              :min="font.min"
-              :max="font.max"
-              step="1"
-              :disabled="app.busy || dataBusy"
-            />
-          </label>
-          <div>
-            <AppButton :disabled="app.busy || dataBusy" @click="resetFonts">默认字号</AppButton>
-          </div>
-          <label class="setting-check"
-            ><input
-              v-model="draft.widgetTopmost"
-              type="checkbox"
-              :disabled="app.busy || dataBusy"
-            />悬浮窗置顶</label
-          >
-          <label v-if="draft.widgetTopmost"
-            >置顶方式
-            <select v-model="draft.alwaysAbove">
-              <option :value="false">智能置顶 · 全屏时隐藏</option>
-              <option :value="true">始终置顶</option>
-            </select>
-          </label>
-          <h3>到期提醒</h3>
-          <label
-            >提醒方式<select v-model.number="draft.alertMode">
-              <option :value="0">Windows 系统通知</option>
-              <option :value="1">悬浮提醒</option>
-              <option :value="2">系统通知和悬浮提醒</option>
-            </select></label
-          >
-          <label v-if="draft.alertMode"
-            >悬浮时长 {{ draft.alertSeconds }} 秒
-            <input v-model.number="draft.alertSeconds" type="range" min="5" max="60" />
-            <small class="muted">同屏全屏时暂缓显示，提醒中心保留记录。</small>
-          </label>
-          <h3>窗口与快捷键</h3>
-          <label class="setting-check"
-            ><input
-              v-model="draft.widgetLocked"
-              type="checkbox"
-              :disabled="app.busy || dataBusy"
-            />锁定悬浮窗（鼠标穿透）</label
-          >
-          <p class="muted small">锁定后点击小组件的锁形按钮即可解锁，也可从托盘解锁。</p>
-          <label class="setting-check"
-            ><input
-              v-model="draft.widgetVisible"
-              type="checkbox"
-              :disabled="app.busy || dataBusy"
-            />显示悬浮窗（重启后保留）</label
-          >
-          <h3>快捷键与启动</h3>
-          <label
-            >全局快捷键<input
-              v-model="draft.shortcut"
-              maxlength="100"
-              :disabled="app.busy || dataBusy"
-              placeholder="Ctrl+Alt+T"
-          /></label>
-          <p class="muted small">
-            支持 Ctrl、Alt、Shift 加字母、数字或 F1–F12；必须包含 Ctrl 或 Alt。
-          </p>
-          <label class="setting-check"
-            ><input
-              v-model="draft.autostart"
-              type="checkbox"
-              :disabled="app.busy || dataBusy"
-            />开机自动启动</label
-          >
-          <p class="muted small">
-            仅在勾选并保存后注册。登录时在托盘后台运行，按保存的设置显示悬浮窗。
-          </p>
-          <label
-            >关闭悬浮工作台时<select v-model="draft.closeBehavior" :disabled="app.busy || dataBusy">
-              <option value="hide">隐藏到系统托盘</option>
-              <option value="exit">退出 TaskDock</option>
-            </select></label
-          >
-          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-          <p v-if="notice" class="success-note" role="status">{{ notice }}</p>
-          <AppButton
-            type="submit"
-            variant="primary"
-            :disabled="app.busy || dataBusy || stale || !nativeMode || !app.desktopStatus.ready"
-            >{{ app.busy || dataBusy ? '正在应用…' : '保存桌面设置' }}</AppButton
-          >
+              <div class="pref-preview">
+                <div
+                  class="sample-widget"
+                  :class="{ frost: !textOnly && draft.frosted, plain: textOnly }"
+                  :style="{ '--sample-bg': opacity + '%' }"
+                >
+                  <div :style="{ opacity: draft.textOpacity / 100 }">
+                    <strong :style="{ fontSize: draft.widgetWeekFontSize + 'px' }">今日</strong>
+                    <div class="sample-line" :style="{ fontSize: draft.widgetFontSize + 'px' }">
+                      整理资料<small :style="{ fontSize: draft.widgetDateFontSize + 'px' }"
+                        >16:00</small
+                      ><i />
+                    </div>
+                  </div>
+                </div>
+                <span>效果预览</span>
+              </div>
+              <div class="pref-block">
+                <ThemeSelect id="settings-appearance-theme" :disabled="dataBusy" />
+                <label class="setting-check"
+                  ><input
+                    type="checkbox"
+                    :checked="textOnly"
+                    @change="toggleMode"
+                  />纯文字模式</label
+                >
+                <small class="muted"
+                  >主题和纯文字模式立即生效。纯文字模式隐藏背景和磨砂，点顶部加号打开新建窗口。</small
+                >
+                <label v-if="!textOnly" class="setting-check"
+                  ><input v-model="draft.frosted" type="checkbox" />磨砂玻璃背景</label
+                >
+                <label v-if="!textOnly"
+                  >背景不透明度 {{ opacity }}%<input
+                    v-model.number="opacity"
+                    type="range"
+                    min="20"
+                    :max="opacityMax"
+                    step="1"
+                    :disabled="app.busy || dataBusy"
+                /></label>
+                <label
+                  >内容不透明度 {{ draft.textOpacity }}%
+                  <input v-model.number="draft.textOpacity" type="range" min="20" max="100" />
+                </label>
+                <small v-if="!textOnly && draft.frosted" class="muted"
+                  >磨砂模式的不透明度上限为 {{ frostedOpacityLimit }}%，需要开启 Windows
+                  透明效果。</small
+                >
+              </div>
+              <div class="pref-block">
+                <h3>字号</h3>
+                <label v-for="font in widgetFontOptions" :key="font.key">
+                  {{ font.label }}字号 {{ draft[font.key] }} px
+                  <input
+                    v-model.number="draft[font.key]"
+                    type="range"
+                    :min="font.min"
+                    :max="font.max"
+                    step="1"
+                    :disabled="app.busy || dataBusy"
+                  />
+                </label>
+                <div>
+                  <AppButton :disabled="app.busy || dataBusy" @click="resetFonts"
+                    >默认字号</AppButton
+                  >
+                </div>
+              </div>
+            </section>
+            <section
+              class="settings-page"
+              v-show="tab === 'behavior'"
+              id="settings-page-behavior"
+              role="tabpanel"
+              aria-labelledby="settings-tab-behavior"
+            >
+              <div class="pref-block">
+                <h3>窗口位置</h3>
+                <label class="setting-check"
+                  ><input v-model="draft.snapEdges" type="checkbox" />靠近屏幕边缘时吸附</label
+                >
+                <label v-if="draft.snapEdges"
+                  >边缘间距 {{ draft.snapGap }} px · 拖动时按住 Shift 暂停吸附
+                  <input v-model.number="draft.snapGap" type="range" min="0" max="32" />
+                </label>
+                <label class="setting-check"
+                  ><input
+                    v-model="draft.widgetTopmost"
+                    type="checkbox"
+                    :disabled="app.busy || dataBusy"
+                  />悬浮窗置顶</label
+                >
+                <label v-if="draft.widgetTopmost"
+                  >置顶方式
+                  <select v-model="draft.alwaysAbove">
+                    <option :value="false">智能置顶 · 全屏时隐藏</option>
+                    <option :value="true">始终置顶</option>
+                  </select>
+                </label>
+
+                <label class="setting-check"
+                  ><input
+                    v-model="draft.widgetLocked"
+                    type="checkbox"
+                    :disabled="app.busy || dataBusy"
+                  />锁定悬浮窗（鼠标穿透）</label
+                >
+                <p class="muted small">锁定后点击小组件的锁形按钮即可解锁，也可从托盘解锁。</p>
+                <label class="setting-check"
+                  ><input
+                    v-model="draft.widgetVisible"
+                    type="checkbox"
+                    :disabled="app.busy || dataBusy"
+                  />显示悬浮窗（重启后保留）</label
+                >
+                <AppButton @click="reset">恢复窗口默认位置</AppButton>
+              </div>
+              <div class="pref-block">
+                <h3>快捷键与启动</h3>
+                <label
+                  >全局快捷键<input
+                    v-model="draft.shortcut"
+                    maxlength="100"
+                    :disabled="app.busy || dataBusy"
+                    placeholder="Ctrl+Alt+T"
+                /></label>
+                <p class="muted small">
+                  支持 Ctrl、Alt、Shift 加字母、数字或 F1–F12；必须包含 Ctrl 或 Alt。
+                </p>
+                <label class="setting-check"
+                  ><input
+                    v-model="draft.autostart"
+                    type="checkbox"
+                    :disabled="app.busy || dataBusy"
+                  />开机自动启动</label
+                >
+                <p class="muted small">
+                  仅在勾选并保存后注册。登录时在托盘后台运行，按保存的设置显示悬浮窗。
+                </p>
+                <label
+                  >关闭悬浮工作台时<select
+                    v-model="draft.closeBehavior"
+                    :disabled="app.busy || dataBusy"
+                  >
+                    <option value="hide">隐藏到系统托盘</option>
+                    <option value="exit">退出 TaskDock</option>
+                  </select></label
+                >
+              </div>
+            </section>
+            <section
+              class="settings-page"
+              v-show="tab === 'reminders'"
+              id="settings-page-reminders"
+              role="tabpanel"
+              aria-labelledby="settings-tab-reminders"
+            >
+              <div class="pref-block">
+                <h3>到期提醒</h3>
+                <label
+                  >提醒方式<select v-model.number="draft.alertMode">
+                    <option :value="0">Windows 系统通知</option>
+                    <option :value="1">悬浮提醒</option>
+                    <option :value="2">系统通知和悬浮提醒</option>
+                  </select></label
+                >
+                <label v-if="draft.alertMode"
+                  >悬浮时长 {{ draft.alertSeconds }} 秒
+                  <input v-model.number="draft.alertSeconds" type="range" min="5" max="60" />
+                  <small class="muted">同屏全屏时暂缓显示，提醒中心保留记录。</small>
+                </label>
+              </div>
+            </section>
+          </fieldset>
         </form>
-      </section>
-      <section
-        v-show="tab === 'status'"
-        id="settings-page-status"
-        role="tabpanel"
-        aria-labelledby="settings-tab-status"
-        class="settings-page"
-      >
-        <h3>TaskDock {{ app.appVersion }}</h3>
-        <UpdatePanel :disabled="dataBusy || app.busy" />
-        <p class="muted small">本地工作台 · Schema {{ app.schemaVersion }} · 未签名构建</p>
-        <div class="desktop-runtime muted small">
-          <p>
-            当前有效快捷键：{{
-              app.desktopStatus.effectiveShortcut ?? '未注册，可使用托盘快速添加'
-            }}
-          </p>
-          <p>
-            系统启动项：{{
-              app.desktopStatus.autostartEnabled === null
-                ? '无法读取'
-                : app.desktopStatus.autostartEnabled
-                  ? '已启用'
-                  : '已关闭'
-            }}
-          </p>
-          <p v-for="warning in app.desktopStatus.warnings" :key="warning" role="alert">
-            {{ warning }}
-          </p>
-        </div>
-      </section>
-      <section
-        v-show="tab === 'data'"
-        id="settings-page-data"
-        role="tabpanel"
-        aria-labelledby="settings-tab-data"
-        class="settings-page"
-      >
-        <DataManagement @busy="dataBusy = $event" />
-      </section>
-      <section
-        v-show="tab === 'reminders'"
-        id="settings-page-reminders"
-        role="tabpanel"
-        aria-labelledby="settings-tab-reminders"
-        class="settings-page"
-      >
-        <ReminderCenter @open="openReminderTask" />
-      </section>
-      <div class="dialog-actions">
+        <ReminderCenter v-if="tab === 'reminders'" @open="openReminderTask" />
+        <section
+          v-show="tab === 'status'"
+          id="settings-page-status"
+          role="tabpanel"
+          aria-labelledby="settings-tab-status"
+          class="settings-page"
+        >
+          <h3>TaskDock {{ app.appVersion }}</h3>
+          <UpdatePanel :disabled="dataBusy || app.busy" />
+          <p class="muted small">本地工作台 · Schema {{ app.schemaVersion }} · 未签名构建</p>
+          <div class="desktop-runtime muted small">
+            <p>
+              当前有效快捷键：{{
+                app.desktopStatus.effectiveShortcut ?? '未注册，可使用托盘快速添加'
+              }}
+            </p>
+            <p>
+              系统启动项：{{
+                app.desktopStatus.autostartEnabled === null
+                  ? '无法读取'
+                  : app.desktopStatus.autostartEnabled
+                    ? '已启用'
+                    : '已关闭'
+              }}
+            </p>
+            <p v-for="warning in app.desktopStatus.warnings" :key="warning" role="alert">
+              {{ warning }}
+            </p>
+          </div>
+        </section>
+        <section
+          v-show="tab === 'data'"
+          id="settings-page-data"
+          role="tabpanel"
+          aria-labelledby="settings-tab-data"
+          class="settings-page"
+        >
+          <DataManagement @busy="dataBusy = $event" />
+        </section>
+      </div>
+      <div class="preferences-actions">
+        <span v-if="error" class="form-error" role="alert">{{ error }}</span>
+        <span v-else-if="changed" class="muted small">有未保存的设置</span>
+        <span v-else-if="notice" role="status" class="success-note">{{ notice }}</span>
         <AppButton
-          v-if="tab === 'desktop'"
+          v-if="tab === 'status' && !changed"
           :disabled="app.busy || dataBusy || !nativeMode"
-          @click="reset"
-          >恢复窗口默认位置</AppButton
-        ><AppButton :disabled="app.busy || dataBusy || !nativeMode" @click="exit"
+          @click="exit"
           >退出 TaskDock</AppButton
         >
+        <template v-if="changed || (tab !== 'data' && tab !== 'status')">
+          <AppButton :disabled="!changed || app.busy || dataBusy" @click="reload"
+            >撤销修改</AppButton
+          >
+          <AppButton
+            variant="primary"
+            :disabled="
+              !changed || app.busy || dataBusy || stale || !nativeMode || !app.desktopStatus.ready
+            "
+            @click="save"
+            >{{ app.busy ? '正在应用…' : '保存设置' }}</AppButton
+          >
+        </template>
       </div>
     </div>
   </DialogFrame>

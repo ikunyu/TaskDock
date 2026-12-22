@@ -273,7 +273,7 @@ pub fn lock_control_style(window: &tauri::WebviewWindow) -> tauri::Result<()> {
         layered_alpha(target, 1)
     })
 }
-fn on_window_thread(
+pub(super) fn on_window_thread(
     window: &tauri::WebviewWindow,
     operation: impl FnOnce(&tauri::WebviewWindow) -> tauri::Result<()> + Send + 'static,
 ) -> tauri::Result<()> {
@@ -327,19 +327,81 @@ fn layered_alpha(_window: &tauri::WebviewWindow, _alpha: u8) -> tauri::Result<()
 pub fn material(window: &tauri::WebviewWindow, enabled: bool) -> bool {
     #[cfg(windows)]
     {
-        match on_window_thread(window, move |target| set_backdrop(target, enabled)) {
+        match on_window_thread(window, move |target| {
+            set_backdrop(target, enabled).or_else(|error| {
+                log::debug!("System backdrop unavailable: {error}");
+                set_legacy_blur(target, enabled)
+            })
+        }) {
             Ok(()) => return true,
-            Err(error) => log::warn!("Windows system backdrop unavailable: {error}"),
+            Err(error) => {
+                log::warn!("Could not change {} blur: {error}", window.label());
+                return false;
+            }
         }
     }
-    // Windows 10 and Windows 11 before 22H2 use Tauri's legacy acrylic path.
-    use tauri::window::{Effect, EffectsBuilder};
-    let effects = enabled.then(|| EffectsBuilder::new().effect(Effect::Acrylic).build());
-    if let Err(error) = window.set_effects(effects) {
-        log::warn!("could not dispatch acrylic change: {error}");
-        return false;
+    #[cfg(not(windows))]
+    {
+        use tauri::window::{Effect, EffectsBuilder};
+        let effects = enabled.then(|| EffectsBuilder::new().effect(Effect::Acrylic).build());
+        if let Err(error) = window.set_effects(effects) {
+            log::warn!("could not dispatch acrylic change: {error}");
+            return false;
+        }
+        true
     }
-    true
+}
+
+#[cfg(windows)]
+fn set_legacy_blur(window: &tauri::WebviewWindow, enabled: bool) -> tauri::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
+    };
+    #[repr(C)]
+    struct AccentPolicy {
+        state: i32,
+        flags: u32,
+        color: u32,
+        animation: u32,
+    }
+    #[repr(C)]
+    struct Attribute {
+        kind: i32,
+        policy: *mut AccentPolicy,
+        size: usize,
+    }
+    type SetAttribute = unsafe extern "system" fn(HWND, *mut Attribute) -> i32;
+    // Windows 10 blur-behind leaves tint and opacity to the WebView.
+    const ACCENT_ENABLE_BLURBEHIND: i32 = 3;
+    const WCA_ACCENT_POLICY: i32 = 19;
+    let mut policy = AccentPolicy {
+        state: if enabled { ACCENT_ENABLE_BLURBEHIND } else { 0 },
+        flags: 2,
+        color: 0,
+        animation: 0,
+    };
+    let mut attr = Attribute {
+        kind: WCA_ACCENT_POLICY,
+        policy: &mut policy,
+        size: std::mem::size_of::<AccentPolicy>(),
+    };
+    let hwnd = window.hwnd()?.0 as HWND;
+    // user32 is already loaded by the window. Resolve this optional export at runtime.
+    unsafe {
+        let module = GetModuleHandleW(windows_sys::w!("user32.dll"));
+        if module.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let proc = GetProcAddress(module, c"SetWindowCompositionAttribute".as_ptr().cast())
+            .ok_or_else(std::io::Error::last_os_error)?;
+        let set: SetAttribute = std::mem::transmute(proc);
+        if set(hwnd, &mut attr) == 0 {
+            return Err(std::io::Error::other("Windows rejected the blur policy").into());
+        }
+    }
+    log::info!("Windows legacy {} blur applied: {enabled}", window.label());
+    Ok(())
 }
 
 #[cfg(windows)]
