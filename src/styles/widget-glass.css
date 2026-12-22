@@ -21,6 +21,9 @@
 .window-widget .widget-layout.widget-shell.widget-collapsed {
   --radius: 10px;
 }
+.window-widget .widget-layout.widget-shell.frosted {
+  --radius: 8px;
+}
 .widget-shell .widget-card {
   opacity: var(--widget-ink);
   display: flex;
