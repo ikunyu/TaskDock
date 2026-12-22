@@ -192,7 +192,7 @@ pub fn set_widget_layout(
     }
     *layout = next;
     rt.text_only.store(text_only, Ordering::SeqCst);
-    sync_material(&rt, &w, prefs.desktop.frosted, expanded);
+    sync_material(&rt, &w, prefs.desktop.frosted);
     super::lock_control::sync(app, &prefs.desktop)?;
     Ok(())
 }
@@ -491,10 +491,10 @@ pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     Ok(())
 }
 // Both settings changes and layout changes must respect the current presentation.
-fn sync_material(rt: &DesktopRuntime, w: &tauri::WebviewWindow, frosted: bool, expanded: bool) {
+fn sync_material(rt: &DesktopRuntime, w: &tauri::WebviewWindow, frosted: bool) {
     let enabled = frosted && !rt.text_only.load(Ordering::SeqCst);
-    // Match the two CSS radii. Plain mode must also clear the native clip.
-    let radius = if !enabled { 0 } else if expanded { 20 } else { 10 };
+    // Match the frosted shell in widget-glass.css at either layout size.
+    let radius = if enabled { 8 } else { 0 };
     if rt.glass_radius.load(Ordering::SeqCst) != radius && native::material(w, enabled, radius) {
         rt.glass_radius.store(radius, Ordering::SeqCst);
     }
@@ -555,8 +555,7 @@ fn apply_widget(
         super::lock_control::sync(app, p)?;
     }
     rt.widget_locked.store(p.widget_locked, Ordering::SeqCst);
-    let expanded = rt.widget_layout.lock().map_err(internal)?.expanded;
-    sync_material(&rt, &w, p.frosted, expanded);
+    sync_material(&rt, &w, p.frosted);
     // Tool windows follow the saved blur preference independently of the
     // widget's text-only presentation. Do not reset them on widget resizes.
     if previous.map_or(p.frosted, |old| old.frosted != p.frosted) {
