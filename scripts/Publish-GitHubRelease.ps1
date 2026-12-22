@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Update signature verification failed' }
 $taskdockTag = "build-$($taskdockConfig.build)"
 # Only a fixed list of public updater artifacts is uploaded. No source archive,
 # private signing key, credentials, database, backup or data folder is included.
-$taskdockFiles = @('TaskDock_1.0.0_x64-setup.exe','TaskDock_1.0.0_x64-setup.exe.sig','latest.json','UPDATE-SHA256SUMS.txt') | ForEach-Object { Join-Path 'artifacts/release' $_ }
+$taskdockFiles = @('TaskDock.exe','TaskDock_1.0.0_x64-setup.exe','TaskDock_1.0.0_x64-setup.exe.sig','latest.json','UPDATE-SHA256SUMS.txt') | ForEach-Object { Join-Path 'artifacts/release' $_ }
 if ($taskdockConfig.appVersion -ne '1.0.0') {
     $taskdockFiles += @("TaskDock_$($taskdockConfig.appVersion)_x64-setup.exe", "TaskDock_$($taskdockConfig.appVersion)_x64-setup.exe.sig") | ForEach-Object { Join-Path 'artifacts/release' $_ }
 }

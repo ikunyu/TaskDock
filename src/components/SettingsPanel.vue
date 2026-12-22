@@ -91,12 +91,15 @@ async function exit() {
 }
 onMounted(() => {
   void app.refreshDesktopStatus();
-  void bridge.onOpenSettings((section) => {
-    tab.value = section;
-  }).then((stop) => {
-    if (disposed) stop();
-    else stopOpen = stop;
-  }).catch(app.fail);
+  void bridge
+    .onOpenSettings((section) => {
+      tab.value = section;
+    })
+    .then((stop) => {
+      if (disposed) stop();
+      else stopOpen = stop;
+    })
+    .catch(app.fail);
   timer = setInterval(() => {
     void app.refreshDesktopStatus();
   }, 2000);
@@ -154,7 +157,8 @@ onUnmounted(() => {
             >
           </div>
           <label
-            >悬浮窗不透明度 {{ draft.widgetOpacity }}%<input
+            >背景不透明度
+            {{ draft.frosted ? Math.min(draft.widgetOpacity, 85) : draft.widgetOpacity }}%<input
               v-model.number="draft.widgetOpacity"
               type="range"
               min="20"
@@ -162,6 +166,28 @@ onUnmounted(() => {
               step="1"
               :disabled="app.busy || dataBusy"
           /></label>
+          <label
+            >内容不透明度 {{ draft.textOpacity }}%
+            <input v-model.number="draft.textOpacity" type="range" min="20" max="100" />
+          </label>
+          <label class="setting-check"
+            ><input
+              v-model="draft.frosted"
+              type="checkbox"
+              :disabled="app.busy || dataBusy"
+            />磨砂玻璃背景</label
+          >
+          <small v-if="draft.frosted" class="muted">
+            磨砂需要开启 Windows「设置 → 个性化 → 颜色 → 透明效果」。磨砂开启时背景不透明度最高为
+            85%。
+          </small>
+          <label class="setting-check"
+            ><input v-model="draft.snapEdges" type="checkbox" />靠近屏幕边缘时吸附</label
+          >
+          <label v-if="draft.snapEdges"
+            >边缘间距 {{ draft.snapGap }} px · 拖动时按住 Shift 暂停吸附
+            <input v-model.number="draft.snapGap" type="range" min="0" max="32" />
+          </label>
           <label v-for="font in widgetFontOptions" :key="font.key">
             {{ font.label }}字号 {{ draft[font.key] }} px
             <input
@@ -183,6 +209,27 @@ onUnmounted(() => {
               :disabled="app.busy || dataBusy"
             />悬浮窗置顶</label
           >
+          <label v-if="draft.widgetTopmost"
+            >置顶方式
+            <select v-model="draft.alwaysAbove">
+              <option :value="false">智能置顶 · 全屏时隐藏</option>
+              <option :value="true">始终置顶</option>
+            </select>
+          </label>
+          <h3>到期提醒</h3>
+          <label
+            >提醒方式<select v-model.number="draft.alertMode">
+              <option :value="0">Windows 系统通知</option>
+              <option :value="1">悬浮提醒</option>
+              <option :value="2">系统通知和悬浮提醒</option>
+            </select></label
+          >
+          <label v-if="draft.alertMode"
+            >悬浮时长 {{ draft.alertSeconds }} 秒
+            <input v-model.number="draft.alertSeconds" type="range" min="5" max="60" />
+            <small class="muted">同屏全屏时暂缓显示，提醒中心保留记录。</small>
+          </label>
+          <h3>窗口与快捷键</h3>
           <label class="setting-check"
             ><input
               v-model="draft.widgetLocked"

@@ -1,0 +1,13 @@
+{
+  "identifier": "capsule",
+  "description": "Local reminder capsule",
+  "local": true,
+  "windows": [
+    "capsule"
+  ],
+  "permissions": [
+    "desktop-capsule",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

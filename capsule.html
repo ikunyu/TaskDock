@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>TaskDock · 到期提醒</title>
+  </head>
+  <body>
+    <main aria-live="polite">
+      <header>
+        <span aria-hidden="true"></span><button id="task" data-action="view"></button
+        ><button data-action="hide" aria-label="关闭">×</button>
+      </header>
+      <footer>
+        <button data-action="later">10 分钟后</button><button data-action="dismiss">已知晓</button
+        ><button data-action="view">提醒中心</button>
+      </footer>
+    </main>
+    <script type="module" src="/src/capsule.ts"></script>
+  </body>
+</html>

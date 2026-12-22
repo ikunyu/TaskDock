@@ -75,6 +75,7 @@ pub fn run() {
                     .data_directory(paths.webview.clone())
                     .build()?;
             }
+            desktop::capsule::initialize(app.handle(), paths.webview.clone());
             desktop::install_tray(app.handle())?;
             desktop::lock_control::create(app.handle(), paths.webview.clone())?;
             let background = std::env::args().any(|arg| arg == "--background");
@@ -94,6 +95,7 @@ pub fn run() {
             data::calendar_month,
             data::export_data,
             data::open_backup_directory,
+            desktop::capsule::capsule_action,
             schedule::reminder_action,
             commands::bootstrap,
             updates::update_status,

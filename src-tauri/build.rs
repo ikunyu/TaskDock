@@ -24,6 +24,7 @@ fn main() {
             "calendar_month",
             "export_data",
             "open_backup_directory",
+            "capsule_action",
             "reminder_action",
             "desktop_status",
             "save_desktop_settings",

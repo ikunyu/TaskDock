@@ -24,3 +24,8 @@ commands.allow=["open_task_editor","open_food_window","open_settings_window"]
 identifier="desktop-editor-target"
 description="The task editor window reads the pending target it was opened with"
 commands.allow=["take_editor_target"]
+
+[[permission]]
+identifier="desktop-capsule"
+description="Respond only to the active reminder capsule"
+commands.allow=["capsule_action"]

@@ -1,0 +1,87 @@
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+main {
+  font:
+    13px 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  color-scheme: light dark;
+  color: light-dark(#151921, #f4f5fc);
+  background: light-dark(#f6f8ff, #1e222d);
+  border: 1px solid #80899752;
+  border-radius: 23px;
+  overflow: hidden;
+  animation: enter 0.18s ease-out;
+}
+main[data-theme='light'] {
+  color-scheme: light;
+}
+main[data-theme='dark'] {
+  color-scheme: dark;
+}
+header,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+header {
+  height: 44px;
+}
+header span {
+  width: 8px;
+  height: 8px;
+  margin-left: 7px;
+  background: #478cff;
+  border-radius: 50%;
+}
+button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 9px;
+  border-radius: 14px;
+}
+button:hover,
+footer button {
+  background: #8496bd24;
+}
+footer button:hover {
+  background: #478cff;
+  color: white;
+}
+#task {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-weight: 600;
+}
+footer {
+  height: 48px;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  padding-bottom: 8px;
+}
+main:not(.open) footer,
+.batch footer button:not([data-action='view']) {
+  display: none;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  main {
+    animation: none;
+  }
+}

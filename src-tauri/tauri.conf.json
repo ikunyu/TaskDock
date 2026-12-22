@@ -24,7 +24,8 @@
         "visible": false,
         "resizable": true,
         "maximizable": false,
-        "backgroundColor": "#fafafc",
+        "transparent": true,
+        "backgroundColor": "#00000000",
         "maxWidth": 900,
         "maxHeight": 800,
         "decorations": false
@@ -92,6 +93,7 @@
         "widget",
         "quick-entry",
         "widget-lock",
+        "capsule",
         "editor",
         "food",
         "settings"

@@ -2,3 +2,4 @@
 *.ico binary
 *.png binary
 *.sql text eol=lf
+*.rgba binary

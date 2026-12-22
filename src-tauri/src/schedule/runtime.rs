@@ -1,4 +1,4 @@
-﻿use crate::{desktop::DesktopRuntime, service::LocalService};
+use crate::{desktop::DesktopRuntime, service::LocalService};
 use std::{
     sync::{atomic::Ordering, Arc},
     time::{Duration, Instant},
@@ -29,7 +29,10 @@ pub fn start(app: AppHandle) {
             let result = if let Some(id) = id.filter(|_| !editor_visible) {
                 crate::commands::present_editor(
                     &app,
-                    crate::commands::EditorTarget { task_id: Some(id), ..Default::default() },
+                    crate::commands::EditorTarget {
+                        task_id: Some(id),
+                        ..Default::default()
+                    },
                 )
             } else {
                 crate::commands::present_settings(&app, Some("reminders"))
@@ -68,8 +71,22 @@ pub fn start(app: AppHandle) {
                         {
                             break;
                         }
-                        if let Err(e)=service.with_database(|db|{if epoch!=service.epoch.load(Ordering::SeqCst){return Ok(());}db.dispatch_reminders(&batch, |batch| {
+                        let mode = service
+                            .settings()
+                            .map(|p| p.desktop.alert_mode)
+                            .unwrap_or(0);
+                        let mut overlay = Vec::new();
+                        let delivery = service.with_database(|db| {
+                            if epoch != service.epoch.load(Ordering::SeqCst) { return Ok(()); }
+                            db.dispatch_reminders(&batch, |batch| {
                             if !batch.is_empty() {
+                            if mode != 0 {
+                                overlay=batch.clone();
+                                if mode == 1 {
+                                    last_send=Instant::now();
+                                    return;
+                                }
+                            }
                             let title = if batch.len() == 1 {
                                 batch[0].title.chars().take(120).collect::<String>()
                             } else {
@@ -114,7 +131,14 @@ pub fn start(app: AppHandle) {
                             }
                             last_send = Instant::now();
                         }
-                        })}) { log::warn!("notification dispatch deferred; inbox retained: {e}"); }
+                        })
+                        });
+                        if let Err(e) = delivery {
+                            log::warn!("notification dispatch deferred; inbox retained: {e}");
+                        }
+                        if !overlay.is_empty() {
+                            crate::desktop::capsule::enqueue(&app, epoch, overlay);
+                        }
                     }
                     Ok(None) => {}
                     Err(e) => log::warn!("scheduler tick deferred: {e}"),
