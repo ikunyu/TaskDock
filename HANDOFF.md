@@ -1,15 +1,27 @@
 ﻿# TaskDock 项目交接文档
 
-> 上一台电脑的开发目录是 `E:\vibecoding\tododock`。新电脑可以克隆到任意可写目录，从实际仓库根目录执行命令。运行数据目录以实际 EXE 所在目录为准。
+> 当前路径以 [E盘迁移交接](docs/path-migration-handoff.md) 为准：**E:\vibecoding\tododock**。原 F:\tododock 已不存在；历史报告里的F盘路径仅用于追溯，不作为当前工作目录或文件链接。
+
+更新日期：2026-11-29。适用于转移开发目录、换电脑、换 IDE 或交给其他开发者/AI 继续开发。本文记录当前源码和已有交付状态，不代表完整功能验收通过。
 
 ## 1. 接手时的基线
 
-- 项目为 TaskDock 1.4.5，内部构建 `202611030062`，SQLite Schema 10。后续以 `release-config.json`、`src-tauri/src/db.rs` 和最新提交为准。
-- 使用 [GitHub 源码仓库](https://github.com/ikunyu/TaskDock) 的 `main` 分支继续开发。安装版、独立 EXE 和更新文件见 [构建 202611030062](https://github.com/ikunyu/TaskDock/releases/tag/build-202611030062)。
-- 悬浮工作台支持智能置顶、全屏避让、边缘吸附、背景与内容不透明度、磨砂以及悬浮提醒，具体用法见 [桌面组件设置](docs/widget-upgrade-59.md)。保存其他设置时应保留窗口当前显隐状态。
-- 正式安装包由 `scripts/Build-WindowsRelease.ps1` 调用 `scripts/New-WindowsInstaller.ps1` 生成。外层 EXE 检测可写临时目录、释放内嵌 NSIS，再转交安装参数。可直接双击，安装与卸载规则仍由 NSIS 管理。公开更新资产签名绑定的是外层 EXE。
-- 已验证 Windows Release 构建、安装包签名、临时目录不可用时的备用路径，以及带空格的安装路径参数。尚未在真实库上做安装或恢复验收。原生磨砂、托盘、多屏和全屏行为仍待实机验证。
-- 本机还有一份未提交的 `src-tauri/src/schedule/tests.rs` 调试改动，留在原工作区。新电脑克隆的源码包含仓库已有测试。
+| 项目            | 当前状态                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| 当前开发目录    | E:\vibecoding\tododock；必须显式从此目录执行命令，旧F盘位置已失效                            |
+| 应用名称 / 标识 | TaskDock / `com.taskdock.desktop`                                                            |
+| 显示版本        | **1.4.5**（构建 202611030052）；未经用户要求，不自动提高版本                                                      |
+| SQLite 目标     | **Schema 9**，9 个上行迁移、8 个下行脚本，共 17 个 SQL 文件                                  |
+| 内部构建号      | **202611030052**，见 `release-config.json`                                                   |
+| 更新协议版本    | `1.0.0+202611030052`；与显示版本分开管理                                                     |
+| 源码仓库        | <https://github.com/ikunyu/TaskDock>；交接核对时为公开仓库，默认分支 main                    |
+| 业务代码基线    | 5af5d6b7b67523754a0bfc110e3e2a5337d6fe7a 之上的 1.2.10 提交（以当前本地源码为准）             |
+| 远端核对        | 1.4.5 已提交并推送到 main，安装包已发布到 GitHub Releases                                     |
+| 本地交付构建    | artifacts/release/latest.json记录1.0.0+202611030052，应用1.4.5；GitHub最新发布状态以仓库为准 |
+
+后续接手先读取实际 `git status`、最新 main、`release-config.json`、`package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/src/db.rs`，不能只按本文中的快照操作。
+
+本次交接起点是 1.2.10 发布：修复重复任务下一周期不生成（Schema 9 放宽审计操作约束），新增「今天吃什么」转盘页（占位选项）。未启动软件做原生验收，未访问真实数据库。
 
 ## 2. 产品现状与用户习惯
 
@@ -100,7 +112,7 @@
 
 widget 本体使用 Tauri 的鼠标穿透；另有名为 `widget-lock` 的按钮尺寸 owned 辅助窗口，只接收解锁点击，不初始化任务 Store、调度器或更新器，也不显示任务栏图标或获取焦点。
 
-可见开锁和关锁图标由 widget 本体绘制，随内容不透明度变化。背景不透明度由 WebView 单独控制。磨砂在 Windows 11 使用 DWM 系统背景，系统透明效果关闭时会失去模糊。辅助页不绘制图标，原生 alpha 固定为最低非零值 **1/255**，以保留22逻辑像素区域的鼠标命中。不能随意设成0，否则点击也会穿透；不能恢复为与 widget 相同的不透明度，否则背景叠加会再次出现亮色方块。最低非零输入层仍需在目标 Windows、不同DPI和透明度下实际确认。
+最新修复把可见开锁/关锁图标放回 widget 本体绘制，随整体不透明度变化。辅助页不绘制图标，原生 alpha 固定为最低非零值 **1/255**，以保留22逻辑像素区域的鼠标命中。不能随意设成0，否则点击也会穿透；不能恢复为与 widget 相同的不透明度，否则背景叠加会再次出现亮色方块。最低非零输入层仍需在目标 Windows、不同DPI和透明度下实际确认。
 
 按钮位置由 widget 上报受限的客户区矩形，再按当前 DPI 转成物理像素。辅助窗口仅允许读取设置、订阅事件、报告就绪和解锁，不能编辑任务、锁定窗口或操作任意窗口。拖动和缩放仍保留原有同步命令。
 
@@ -203,7 +215,7 @@ cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked
 npm run package:windows
 ```
 
-构建脚本包括 TypeScript/Vite、Rust Release、NSIS、安装引导程序、签名、兼容别名复制、latest.json 生成和签名核对。新电脑需在 Visual Studio x64 开发 PowerShell 中运行，确保 PATH 包含 Windows SDK 的 rc.exe。成功后，核对源码与构建号，将源码和构建配置同步到 main，再发布：
+构建脚本包括 TypeScript/Vite、Rust Release、NSIS、签名、兼容别名复制、latest.json 生成和签名核对。成功后，核对源码与构建号，将源码和构建配置同步到 main，再发布：
 
 ```powershell
 .\scripts\Publish-GitHubRelease.ps1
@@ -227,8 +239,9 @@ npm run package:windows
 
 | 文件                                               | 参考值                                                                                    |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TaskDock.exe`                                     | 独立版，首次运行以 EXE 相邻 data 为准 |
-| `TaskDock_1.4.5_x64-setup.exe`                     | 带可写临时目录检测的 Windows x64 安装包 |
+| `TaskDock.exe`                                     | 19,366,400字节；SHA256 `E5B9FB1560C558594249CE6EFB4794958A2D6C509C934B77A8B7C92943749389` |
+| `TaskDock_1.4.5_x64-setup.exe`                     | 6,646,034字节；SHA256 `8708E731688830A47B1C1A4C78CC6839F7CDB4E64BF1AAC5C487A6F93F9C40E0`  |
+| `TaskDock-1.4.5-source.zip`                        | 源码归档，无私钥/凭据/任务数据；新增交接文档后归档内容及哈希可能更新                      |
 | `latest.json`、`.exe.sig`、`UPDATE-SHA256SUMS.txt` | 更新清单、签名与发布资产校验信息                                                          |
 
 NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通卸载保留非空 data、logs、webview；不能为了打包递归删除安装目录。正式安装/卸载的实际结果仍待验收。
@@ -237,7 +250,7 @@ NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通�
 
 ## 7. 实际验证状态
 
-以下是早期1.1.1透明度修复阶段的验证记录，构建 202611030062 的验证范围见第 1 节；当时已实际完成 TypeScript 检查、Rust all-targets 静态编译、Rust/受影响前端格式检查、Release/NSIS 构建及更新签名核对。已从公开更新地址下载清单和安装包并比对哈希。相关历史证据可在已迁移工程的以下相对路径查找：
+以下是早期1.1.1透明度修复阶段的验证记录，不代表当前1.2.10已重新完成验收；当时已实际完成 TypeScript 检查、Rust all-targets 静态编译、Rust/受影响前端格式检查、Release/NSIS 构建及更新签名核对。已从公开更新地址下载清单和安装包并比对哈希。相关历史证据可在已迁移工程的以下相对路径查找：
 
 - `artifacts/widget-lock-opacity-check.log`
 - `artifacts/github-update-lock-opacity-build.log`
@@ -282,9 +295,9 @@ NSIS 按当前用户安装，缺少 WebView2 时联网安装运行时。普通�
 
 ```text
 你接手的是 TaskDock Windows 桌面待办项目，请先读项目根目录 HANDOFF.md、README.md、CONTRIBUTING.md，再核对实际源码、Git状态和 release-config.json。
-工作目录以 git rev-parse --show-toplevel 为准。上一台机器用 E:\vibecoding\tododock，新电脑可以放在任意可写目录。当前交接快照为 1.4.5、Schema 10、构建 202611030062。
+当前项目根目录固定为 E:\vibecoding\tododock；旧F盘目录已不存在。工具调用必须显式使用这个E盘工作目录，不能沿用旧聊天中的cwd。若环境仍登记旧F盘路径，需要在当前E盘项目下继续工作。当前业务基线为1.4.5、Schema9、内部build202611030052；继续核对实际最新提交。
 保留唯一Rust LocalService、SQLite、revision事件、任务version乐观锁、设置草稿以及分窗口最小权限。
-保留最新的开锁/关锁图标、直接点击解锁和独立背景、内容透明度；widget-lock辅助页仅负责输入，不重复绘制可见图标。
+保留最新的开锁/关锁图标、直接点击解锁和统一透明度实现；widget-lock辅助页仅负责输入，不重复绘制可见图标。
 不要重初始化、修改已发布迁移、删除用户数据、上传私钥或擅自提高显示版本。
 先关注交接文档中的SQL换行校验和本机凭据路径迁移风险，不要直接用真实库验证或绕过校验。
 未经我新授权，不运行自动化测试、GUI、安装器或真实数据库迁移/恢复；可以进行必要静态检查。构建成功不等于功能测试通过。
