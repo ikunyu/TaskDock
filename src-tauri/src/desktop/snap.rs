@@ -17,6 +17,11 @@ fn axis(
     let left = pos - start;
     let right = span - left - old;
     let near = left.min(right);
+    if near < 0 && old != 0 {
+        // A Shift-drop may intentionally straddle the work area. Keep the
+        // title reachable when automatic layout shrinks the window.
+        return pos.clamp(start - (new - 40).max(0), start + (span - 40).max(0));
+    }
     if (near - prior_gap).abs() <= tolerance {
         if left <= right {
             start + inset
@@ -108,15 +113,33 @@ unsafe extern "system" fn moving(
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         UI::{
             HiDpi::GetDpiForWindow,
-            Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT},
             Shell::{DefSubclassProc, RemoveWindowSubclass},
-            WindowsAndMessaging::{GetCursorPos, WM_MOVING, WM_NCDESTROY},
+            WindowsAndMessaging::{
+                GetCursorPos, SWP_NOMOVE, SWP_NOSIZE, WINDOWPOS, WM_EXITSIZEMOVE, WM_MOVING,
+                WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+            },
         },
     };
     if msg == WM_NCDESTROY {
         RemoveWindowSubclass(hwnd, Some(moving), id);
     }
-    if msg != WM_MOVING || payload == 0 || lp == 0 || GetKeyState(VK_SHIFT as i32) < 0 {
+    // Windows may change the proposed rectangle again before committing it.
+    // Only constrain position updates inside the widget's native move loop.
+    thread_local! {
+        static DRAGGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if msg == WM_MOVING {
+        DRAGGING.set(true);
+    } else if msg == WM_EXITSIZEMOVE || msg == WM_NCDESTROY {
+        DRAGGING.set(false);
+    }
+    let commit = msg == WM_WINDOWPOSCHANGING && DRAGGING.get();
+    if (!commit && msg != WM_MOVING)
+        || payload == 0
+        || lp == 0
+        || GetAsyncKeyState(VK_SHIFT as i32) < 0
+    {
         return DefSubclassProc(hwnd, msg, wp, lp);
     }
     let mut cursor = POINT::default();
@@ -138,9 +161,6 @@ unsafe extern "system" fn moving(
     let work = info.rcWork;
     // WM_MOVING owns a writable proposed outer rectangle. Adjust it in place
     // within this message; calling set_position here would re-enter the move.
-    let r = &mut *(lp as *mut RECT);
-    let width = r.right - r.left;
-    let height = r.bottom - r.top;
     let align = |pos: i32, len: i32, lo: i32, hi: i32| {
         let room = (hi - lo - len).max(0);
         let inset = gap.min(room / 2);
@@ -154,6 +174,21 @@ unsafe extern "system" fn moving(
             lo + room - inset
         }
     };
+    if commit {
+        let pos = &mut *(lp as *mut WINDOWPOS);
+        let mut bounds = RECT::default();
+        if pos.flags & SWP_NOMOVE == 0
+            && pos.flags & SWP_NOSIZE != 0
+            && windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut bounds) != 0
+        {
+            pos.x = align(pos.x, bounds.right - bounds.left, work.left, work.right);
+            pos.y = align(pos.y, bounds.bottom - bounds.top, work.top, work.bottom);
+        }
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    let r = &mut *(lp as *mut RECT);
+    let width = r.right - r.left;
+    let height = r.bottom - r.top;
     r.left = align(r.left, width, work.left, work.right);
     r.top = align(r.top, height, work.top, work.bottom);
     r.right = r.left + width;
