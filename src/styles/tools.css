@@ -335,8 +335,9 @@ html[data-window] .button-primary:hover:enabled {
   margin: 0;
   width: 34px;
   height: 20px;
+  border: 0;
   border-radius: 12px;
-  background: var(--fill-strong);
+  background: light-dark(#8395a4, #536374);
   padding: 3px;
   cursor: pointer;
   flex-shrink: 0;
@@ -427,7 +428,11 @@ html[data-window] .button-primary:hover:enabled {
 }
 
 .sample-widget.frost {
+  background-image: var(--glass-light);
   backdrop-filter: blur(12px);
+}
+.sample-widget:not(.frost) {
+  box-shadow: none;
 }
 .sample-line {
   display: flex;

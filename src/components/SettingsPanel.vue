@@ -11,7 +11,7 @@ import { frostedOpacityLimit, widgetFontOptions, type DesktopSettings } from '..
 import DataManagement from './DataManagement.vue';
 import UpdatePanel from './UpdatePanel.vue';
 import ReminderCenter from './ReminderCenter.vue';
-const { textOnly, toggleMode } = useWidgetPresentation();
+const { textOnly, toggleMode, lightInk, toggleInk } = useWidgetPresentation();
 const dataBusy = ref(false);
 const groups = [
   { id: 'desktop', label: '外观' },
@@ -89,6 +89,19 @@ function reload() {
 }
 function resetFonts() {
   for (const font of widgetFontOptions) draft[font.key] = font.defaultValue;
+}
+async function setFrosted(event: Event) {
+  const enabled = (event.target as HTMLInputElement).checked;
+  draft.frosted = enabled;
+  if (!nativeMode) return;
+  error.value = '';
+  try {
+    // Only persist this switch. The revision watcher merges other unsaved edits.
+    await app.saveDesktop({ ...app.desktop, frosted: enabled }, baseRevision.value);
+  } catch (value) {
+    draft.frosted = app.desktop.frosted;
+    error.value = toAppError(value).message;
+  }
 }
 async function save() {
   if (
@@ -204,6 +217,7 @@ onUnmounted(() => {
               <div class="pref-preview">
                 <div
                   class="sample-widget"
+                  :data-ink="textOnly && lightInk ? 'light' : undefined"
                   :class="{ frost: !textOnly && draft.frosted, plain: textOnly }"
                   :style="{ '--sample-bg': opacity + '%' }"
                 >
@@ -228,11 +242,22 @@ onUnmounted(() => {
                   />纯文字模式</label
                 >
                 <small class="muted"
-                  >主题和纯文字模式立即生效。纯文字模式隐藏背景和磨砂，点顶部加号打开新建窗口。</small
+                  >主题、纯文字模式和磨砂开关立即生效。纯文字模式隐藏背景和磨砂。</small
                 >
-                <label v-if="!textOnly" class="setting-check"
-                  ><input v-model="draft.frosted" type="checkbox" />磨砂玻璃背景</label
-                >
+                <label v-if="textOnly" class="setting-check">
+                  <input type="checkbox" :checked="lightInk" @change="toggleInk" />
+                  使用浅色文字和图标（适合深色壁纸）
+                </label>
+                <label v-if="!textOnly" class="setting-check">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    :checked="draft.frosted"
+                    :disabled="stale || (nativeMode && !app.desktopStatus.ready)"
+                    @change="setFrosted"
+                  />
+                  <span>磨砂玻璃背景 · {{ draft.frosted ? '开启' : '关闭' }}</span>
+                </label>
                 <label v-if="!textOnly"
                   >背景不透明度 {{ opacity }}%<input
                     v-model.number="opacity"

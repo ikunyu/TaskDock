@@ -17,7 +17,7 @@ const updates = useUpdatesStore();
 const hasUpdate = computed(() => !!updates.state.availableBuild);
 const pendingReminders = computed(() => store.reminders.some((r) => r.state === 'notified'));
 const expanded = ref(true);
-const { textOnly, toggleMode } = useWidgetPresentation();
+const { textOnly, toggleMode, lightInk } = useWidgetPresentation();
 function toggleExpanded() {
   closeMenu();
   expanded.value = !expanded.value;
@@ -398,7 +398,12 @@ function resize(event: MouseEvent) {
   <main
     ref="surface"
     class="widget-layout widget-shell"
-    :class="{ 'widget-collapsed': !expanded, 'text-only': textOnly }"
+    :data-ink="textOnly && lightInk ? 'light' : undefined"
+    :class="{
+      'widget-collapsed': !expanded,
+      'text-only': textOnly,
+      frosted: !textOnly && app.desktop.frosted,
+    }"
     :style="fontStyle"
     @pointerdown.capture="outside"
     @keydown.esc="closeMenu"
