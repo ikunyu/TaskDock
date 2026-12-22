@@ -10,6 +10,13 @@ use tauri_plugin_global_shortcut::Shortcut;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopSettings {
+    pub text_opacity: u8,
+    pub snap_edges: bool,
+    pub snap_gap: u8,
+    pub frosted: bool,
+    pub always_above: bool,
+    pub alert_mode: u8,
+    pub alert_seconds: u8,
     pub widget_opacity: u8,
     pub widget_font_size: u8,
     pub widget_compact_font_size: u8,
@@ -27,6 +34,13 @@ pub struct DesktopSettings {
 impl Default for DesktopSettings {
     fn default() -> Self {
         Self {
+            text_opacity: 100,
+            snap_edges: true,
+            snap_gap: 8,
+            frosted: false,
+            always_above: false,
+            alert_mode: 0,
+            alert_seconds: 12,
             widget_opacity: 100,
             widget_font_size: 13,
             widget_compact_font_size: 14,
@@ -62,6 +76,10 @@ impl DesktopSettings {
             return Err(ServiceError::Validation("周日期范围字号需为 8–18。"));
         }
         if !(20..=100).contains(&self.widget_opacity)
+            || !(20..=100).contains(&self.text_opacity)
+            || self.snap_gap > 32
+            || self.alert_mode > 2
+            || !(5..=60).contains(&self.alert_seconds)
             || !matches!(self.close_behavior.as_str(), "hide" | "exit")
         {
             return Err(ServiceError::Validation("窗口设置无效。"));
@@ -156,6 +174,7 @@ impl Database {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if tx.execute("UPDATE app_settings SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1 AND revision=?1",[expected])?!=1{return Err(ServiceError::Conflict);}
         tx.execute("UPDATE desktop_settings SET widget_opacity=?1,widget_topmost=?2,widget_visible=?3,shortcut=?4,autostart=?5,close_behavior=?6,widget_font_size=?7,widget_compact_font_size=?8,widget_date_font_size=?9,widget_week_font_size=?10,widget_week_date_font_size=?11,widget_locked=?12 WHERE id=1",params![settings.widget_opacity,settings.widget_topmost,settings.widget_visible,settings.shortcut,settings.autostart,settings.close_behavior,settings.widget_font_size,settings.widget_compact_font_size,settings.widget_date_font_size,settings.widget_week_font_size,settings.widget_week_date_font_size,settings.widget_locked])?;
+        tx.execute("UPDATE desktop_settings SET text_opacity=?1,snap_edges=?2,snap_gap=?3,frosted=?4,always_above=?5,alert_mode=?6,alert_seconds=?7 WHERE id=1",params![settings.text_opacity,settings.snap_edges,settings.snap_gap,settings.frosted,settings.always_above,settings.alert_mode,settings.alert_seconds])?;
         let result = crate::db::read_settings(&tx)?;
         tx.commit()?;
         Ok(result)
@@ -236,7 +255,15 @@ impl Database {
 }
 pub fn read_desktop(c: &rusqlite::Connection) -> Result<DesktopSettings, ServiceError> {
     let raw=c.query_row("SELECT widget_opacity,widget_topmost,widget_visible,shortcut,autostart,close_behavior,widget_font_size,widget_compact_font_size,widget_date_font_size,widget_week_font_size,widget_week_date_font_size,widget_locked FROM desktop_settings WHERE id=1",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?,r.get::<_,i64>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?)))?;
+    let extra = c.query_row("SELECT CASE WHEN text_opacity BETWEEN 20 AND 100 THEN text_opacity ELSE 100 END,snap_edges=1,CASE WHEN snap_gap BETWEEN 0 AND 32 THEN snap_gap ELSE 8 END,frosted=1,always_above=1,CASE WHEN alert_mode BETWEEN 0 AND 2 THEN alert_mode ELSE 0 END,CASE WHEN alert_seconds BETWEEN 5 AND 60 THEN alert_seconds ELSE 12 END FROM desktop_settings WHERE id=1", [], |r| Ok((r.get::<_,u8>(0)?,r.get::<_,bool>(1)?,r.get::<_,u8>(2)?,r.get::<_,bool>(3)?,r.get::<_,bool>(4)?,r.get::<_,u8>(5)?,r.get::<_,u8>(6)?)))?;
     let mut value = DesktopSettings {
+        text_opacity: extra.0,
+        snap_edges: extra.1,
+        snap_gap: extra.2,
+        frosted: extra.3,
+        always_above: extra.4,
+        alert_mode: extra.5,
+        alert_seconds: extra.6,
         widget_opacity: u8::try_from(raw.0).unwrap_or(0),
         widget_topmost: raw.1 == 1,
         widget_visible: raw.2 == 1,

@@ -348,3 +348,11 @@ html[data-window='food'] body {
 .widget-scroll.widget-scroll-fit {
   overflow-y: hidden;
 }
+
+html[data-window='widget'], html[data-window='widget'] body,
+html[data-window='widget'] #app, .application.window-widget {
+  background: transparent;
+}
+.window-widget .widget-layout.widget-shell {
+  background: color-mix(in srgb, var(--surface) var(--widget-bg, 100%), transparent);
+}

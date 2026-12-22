@@ -33,6 +33,8 @@ function flash(taskId: string) {
 const fontStyle = computed(() => {
   const fonts = app.desktop;
   return {
+    '--widget-bg': (fonts.frosted ? Math.min(fonts.widgetOpacity, 85) : fonts.widgetOpacity) + '%',
+    '--widget-ink': fonts.textOpacity / 100,
     '--widget-task-font': `${fonts.widgetFontSize}px`,
     '--widget-compact-font': `${fonts.widgetCompactFontSize}px`,
     '--widget-date-font': `${fonts.widgetDateFontSize}px`,
@@ -129,10 +131,7 @@ async function syncLayout() {
   // The scroll container stretches its single child, so its scrollHeight mirrors
   // the window height. Sum the children instead: that is the real content height.
   const contentHeight = () =>
-    Array.from(body.children).reduce(
-      (sum: number, child: Element) => sum + outerHeight(child),
-      0,
-    );
+    Array.from(body.children).reduce((sum: number, child: Element) => sum + outerHeight(child), 0);
   const css = getComputedStyle(root),
     panelCss = getComputedStyle(panel);
   if (!mode) {
@@ -197,11 +196,7 @@ async function syncLayout() {
       number(panelCss.borderTopWidth) +
       number(panelCss.borderBottomWidth);
     const fixedOpen =
-      bannersOpen +
-      controlsOpen +
-      spacingOpen +
-      number(css.paddingTop) +
-      number(css.paddingBottom);
+      bannersOpen + controlsOpen + spacingOpen + number(css.paddingTop) + number(css.paddingBottom);
     const workAreaOpen = Math.round(((window.screen?.availHeight || 900) * 7) / 10);
     const limitOpen = Math.max(260, Math.min(760, workAreaOpen));
     const contentOpen = contentHeight();
@@ -400,10 +395,12 @@ function resize(event: MouseEvent) {
         <span class="mini-brand"><span v-if="expanded" class="brand-mark tiny">✓</span>任务</span>
         <div v-if="expanded" class="widget-header-actions">
           <span class="muted small widget-date">{{ date }}</span>
-          <AppButton
-            v-if="hasUpdate" variant="ghost" @click="openSettings('status')">有更新</AppButton>
-          <AppButton
-            v-if="pendingReminders" variant="ghost" @click="openSettings('reminders')">提醒</AppButton>
+          <AppButton v-if="hasUpdate" variant="ghost" @click="openSettings('status')"
+            >有更新</AppButton
+          >
+          <AppButton v-if="pendingReminders" variant="ghost" @click="openSettings('reminders')"
+            >提醒</AppButton
+          >
           <AppButton
             variant="ghost"
             :disabled="store.refreshing"
@@ -420,7 +417,9 @@ function resize(event: MouseEvent) {
             variant="ghost"
             class="widget-lock"
             :aria-label="app.desktop.widgetLocked ? '解锁悬浮窗' : '锁定悬浮窗'"
-            :title="app.desktop.widgetLocked ? '点击解锁悬浮窗' : '锁定后鼠标穿透，再点锁形按钮解锁'"
+            :title="
+              app.desktop.widgetLocked ? '点击解锁悬浮窗' : '锁定后鼠标穿透，再点锁形按钮解锁'
+            "
             :aria-pressed="app.desktop.widgetLocked"
             :disabled="locking || store.busy || app.busy"
             @click="windowAction(app.desktop.widgetLocked ? 'unlock' : 'lock')"
@@ -540,6 +539,7 @@ function resize(event: MouseEvent) {
   height: 100%;
 }
 .widget-card {
+  opacity: var(--widget-ink, 1);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;

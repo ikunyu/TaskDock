@@ -1,11 +1,9 @@
-/// Called from desktop workers, never the UI thread. Keep Tao's cursor/focus
-/// flags and Windows layered alpha in order on the same UI-thread turn. Updating
-/// ignore-cursor flags can remove WS_EX_LAYERED, so alpha must be applied last.
-pub fn widget_style(window: &tauri::WebviewWindow, percent: u8, locked: bool) -> tauri::Result<()> {
+/// Per-element opacity is handled by the transparent WebView. Only the
+/// separate input-only unlock window needs a native alpha override.
+pub fn widget_style(window: &tauri::WebviewWindow, locked: bool) -> tauri::Result<()> {
     on_window_thread(window, move |target| {
         target.set_ignore_cursor_events(locked)?;
-        target.set_focusable(!locked)?;
-        opacity(target, percent)
+        target.set_focusable(!locked)
     })
 }
 #[cfg(windows)]
@@ -71,8 +69,21 @@ pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
             if foreground.is_null() || moved.is_null() {
                 log::warn!("Windows fullscreen event hook unavailable");
             }
-            if foreground.is_null() && moved.is_null() {
-                return;
+            if foreground.is_null() || moved.is_null() {
+                // Degraded mode only. Keep the normal path entirely event driven.
+                std::thread::spawn(|| loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    if let Some(lock) = FULLSCREEN_EVENTS.get() {
+                        if let Ok(sender) = lock.lock() {
+                            if matches!(
+                                sender.try_send(()),
+                                Err(std::sync::mpsc::TrySendError::Disconnected(_))
+                            ) {
+                                break;
+                            }
+                        }
+                    }
+                });
             }
             let mut message: MSG = std::mem::zeroed();
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
@@ -91,11 +102,14 @@ pub fn fullscreen_events() -> std::sync::mpsc::Receiver<()> {
 pub fn fullscreen_foreground(widget: &tauri::WebviewWindow) -> Option<bool> {
     use windows_sys::Win32::{
         Foundation::{POINT, RECT},
-        Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        Graphics::Gdi::{
+            ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO,
+            MONITOR_DEFAULTTONEAREST,
+        },
         UI::WindowsAndMessaging::{
             GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongW,
-            GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_STYLE,
-            WS_CAPTION, WS_MAXIMIZE, WS_THICKFRAME,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_STYLE, WS_CAPTION,
+            WS_MAXIMIZE, WS_POPUP, WS_THICKFRAME,
         },
     };
     let owner = widget.hwnd().ok()?.0 as windows_sys::Win32::Foundation::HWND;
@@ -117,7 +131,10 @@ pub fn fullscreen_foreground(widget: &tauri::WebviewWindow) -> Option<bool> {
         let mut class = [0u16; 64];
         let length = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
         let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        if matches!(
+            class.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
             return Some(false);
         }
         let mut info: MONITORINFO = std::mem::zeroed();
@@ -134,16 +151,25 @@ pub fn fullscreen_foreground(widget: &tauri::WebviewWindow) -> Option<bool> {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         // A maximized framed window can cover the monitor with auto-hide enabled.
         let framed_maximized = style & WS_MAXIMIZE != 0
-            && style & WS_CAPTION == WS_CAPTION && style & WS_THICKFRAME != 0;
+            && style & WS_POPUP == 0
+            && (style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0);
         let covers_screen = origin.x <= screen.left + 2
             && origin.y <= screen.top + 2
             && origin.x + client.right >= screen.right - 2
             && origin.y + client.bottom >= screen.bottom - 2;
-        // A player may retain its frame flags but extend beyond the work area.
-        let work = info.rcWork;
-        let reserved = screen.bottom - work.bottom > 2 || work.top - screen.top > 2
-            || screen.right - work.right > 2 || work.left - screen.left > 2;
-        Some(covers_screen && (!framed_maximized || reserved))
+        // A maximized custom frame can briefly span the monitor when the
+        // taskbar moves. Only trust a presentation signal for that ambiguous case.
+        if covers_screen && framed_maximized {
+            use windows_sys::Win32::UI::Shell::{
+                SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+            };
+            let mut state = 0;
+            return Some(
+                SHQueryUserNotificationState(&mut state) >= 0
+                    && matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE),
+            );
+        }
+        Some(covers_screen)
     }
 }
 #[cfg(not(windows))]
@@ -173,7 +199,11 @@ pub fn ensure_topmost(window: &tauri::WebviewWindow, topmost: bool) -> tauri::Re
         // Tao can cache a requested level even after Windows drops the live flag.
         return on_window_thread(window, move |target| {
             let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
-            let level = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            let level = if topmost {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
             let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
             // SAFETY: change only the stacking band of our own live window.
             if unsafe { SetWindowPos(hwnd, level, 0, 0, 0, 0, flags) } == 0 {
@@ -211,13 +241,17 @@ pub fn show_widget(window: &tauri::WebviewWindow, suppressed: bool) -> tauri::Re
     #[cfg(windows)]
     if suppressed {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-            SWP_NOOWNERZORDER, SWP_SHOWWINDOW,
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_SHOWWINDOW,
         };
         return on_window_thread(window, |target| {
             let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
-            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
-                | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+            let flags = SWP_NOACTIVATE
+                | SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOZORDER
+                | SWP_NOOWNERZORDER
+                | SWP_SHOWWINDOW;
             // SAFETY: only show our own HWND, without changing focus or stacking.
             if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags) } == 0 {
                 return Err(std::io::Error::last_os_error().into());
@@ -255,9 +289,6 @@ fn on_window_thread(
         .map_err(|e| std::io::Error::other(e).into())
 }
 
-pub fn opacity(window: &tauri::WebviewWindow, percent: u8) -> tauri::Result<()> {
-    layered_alpha(window, ((percent as u32 * 255 + 50) / 100) as u8)
-}
 #[cfg(windows)]
 fn layered_alpha(window: &tauri::WebviewWindow, alpha: u8) -> tauri::Result<()> {
     use windows_sys::Win32::{
@@ -290,5 +321,64 @@ fn layered_alpha(window: &tauri::WebviewWindow, alpha: u8) -> tauri::Result<()> 
 }
 #[cfg(not(windows))]
 fn layered_alpha(_window: &tauri::WebviewWindow, _alpha: u8) -> tauri::Result<()> {
+    Ok(())
+}
+
+pub fn material(window: &tauri::WebviewWindow, enabled: bool) -> bool {
+    #[cfg(windows)]
+    {
+        match on_window_thread(window, move |target| set_backdrop(target, enabled)) {
+            Ok(()) => return true,
+            Err(error) => log::warn!("Windows system backdrop unavailable: {error}"),
+        }
+    }
+    // Windows 10 and Windows 11 before 22H2 use Tauri's legacy acrylic path.
+    use tauri::window::{Effect, EffectsBuilder};
+    let effects = enabled.then(|| EffectsBuilder::new().effect(Effect::Acrylic).build());
+    if let Err(error) = window.set_effects(effects) {
+        log::warn!("could not dispatch acrylic change: {error}");
+        return false;
+    }
+    true
+}
+
+#[cfg(windows)]
+fn set_backdrop(window: &tauri::WebviewWindow, enabled: bool) -> tauri::Result<()> {
+    use windows_sys::Win32::{
+        Graphics::Dwm::{
+            DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_NONE,
+            DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        },
+        UI::Controls::MARGINS,
+    };
+    let hwnd = window.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+    let mode = if enabled {
+        DWMSBT_TRANSIENTWINDOW
+    } else {
+        DWMSBT_NONE
+    };
+    let margin = if enabled { -1 } else { 0 };
+    let margins = MARGINS {
+        cxLeftWidth: margin,
+        cxRightWidth: margin,
+        cyTopHeight: margin,
+        cyBottomHeight: margin,
+    };
+    // DWM composes the material through the extended frame of this frameless HWND.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE as u32,
+            std::ptr::addr_of!(mode).cast(),
+            std::mem::size_of_val(&mode) as u32,
+        )
+    };
+    if result < 0 {
+        return Err(std::io::Error::other(format!("system backdrop HRESULT {result:#x}")).into());
+    }
+    let result = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    if result < 0 {
+        return Err(std::io::Error::other(format!("frame extension HRESULT {result:#x}")).into());
+    }
     Ok(())
 }

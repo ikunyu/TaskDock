@@ -1,6 +1,6 @@
 # 参与 TaskDock 开发
 
-源码仓库：[ikunyu/TaskDock](https://github.com/ikunyu/TaskDock)。当前应用版本为 **1.2.2**，数据库目标为 **Schema 8**。安装包在 Releases 发布，源码通过 Git 分支和 Pull Request 协作。
+源码仓库：[ikunyu/TaskDock](https://github.com/ikunyu/TaskDock)。版本和数据库基线见 [项目交接文档](HANDOFF.md)。安装包在 Releases 发布，源码通过 Git 分支和 Pull Request 协作。
 
 ## 准备开发环境
 

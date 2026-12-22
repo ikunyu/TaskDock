@@ -68,7 +68,12 @@ pub fn widget_window_action(window: WebviewWindow, action: WidgetAction) -> Resu
         return Err(AppError::forbidden());
     }
     match action {
-        WidgetAction::Drag => window.start_dragging().map_err(AppError::internal),
+        WidgetAction::Drag => {
+            window.start_dragging().map_err(AppError::internal)?;
+            #[cfg(windows)]
+            super::snap::after_drag(window);
+            Ok(())
+        }
         WidgetAction::Resize => window
             .as_ref()
             .window()

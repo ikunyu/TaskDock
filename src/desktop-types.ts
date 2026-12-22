@@ -1,4 +1,11 @@
 export interface DesktopSettings {
+  textOpacity: number;
+  snapEdges: boolean;
+  snapGap: number;
+  frosted: boolean;
+  alwaysAbove: boolean;
+  alertMode: number;
+  alertSeconds: number;
   widgetOpacity: number;
   widgetFontSize: number;
   widgetCompactFontSize: number;
@@ -19,6 +26,13 @@ export interface DesktopRuntimeStatus {
   warnings: string[];
 }
 export const defaultDesktopSettings = (): DesktopSettings => ({
+  textOpacity: 100,
+  snapEdges: true,
+  snapGap: 8,
+  frosted: false,
+  alwaysAbove: false,
+  alertMode: 0,
+  alertSeconds: 12,
   widgetOpacity: 100,
   widgetFontSize: 13,
   widgetCompactFontSize: 14,

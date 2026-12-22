@@ -1,4 +1,6 @@
-﻿mod commands;
+﻿mod snap;
+pub(crate) mod capsule;
+mod commands;
 pub mod geometry;
 pub(crate) mod lock_control;
 mod native;

@@ -19,7 +19,9 @@ try {
     & npm run package:windows:raw -- --ci
     if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
     $taskdockInstallerName = "TaskDock_$($taskdockConfig.appVersion)_x64-setup.exe"
-    $taskdockInstaller = Join-Path $taskdockRoot "src-tauri/target/release/bundle/nsis/$taskdockInstallerName"
+    $taskdockPayload = Join-Path $taskdockRoot "src-tauri/target/release/bundle/nsis/$taskdockInstallerName"
+    $taskdockInstaller = Join-Path $taskdockRoot "src-tauri/target/release/installer/$taskdockInstallerName"
+    & (Join-Path $PSScriptRoot 'New-WindowsInstaller.ps1') -Payload $taskdockPayload -Output $taskdockInstaller
     # This wire version and the legacy asset alias must remain compatible with
     # the already-installed 1.0.0 updater. The actual app version is independent.
     $taskdockVersion = "1.0.0+$($taskdockConfig.build)"

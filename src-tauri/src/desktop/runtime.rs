@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::{
     str::FromStr,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -35,6 +35,10 @@ pub struct DesktopRuntime {
     pub restoring: AtomicBool,
     widget_locked: AtomicBool,
     widget_topmost: AtomicBool,
+    always_above: AtomicBool,
+    frosted: AtomicBool,
+    // Zero disables snap, otherwise the value is gap in DIP plus one.
+    snap: AtomicU8,
     widget_layout: Mutex<WidgetLayout>,
     /// Set while a full-screen application owns the foreground; the widget then
     /// is temporarily hidden by DWM without changing the saved visibility.
@@ -62,7 +66,7 @@ fn apply_widget_layout(
     at: Option<(i32, i32)>,
 ) -> Result<(), AppError> {
     if layout.expanded {
-        w.set_max_size(Some(LogicalSize::new(600.0, 800.0)))
+        w.set_max_size(Some(LogicalSize::new(900.0, 800.0)))
             .map_err(internal)?;
         w.set_min_size(Some(LogicalSize::new(160.0, 120.0)))
             .map_err(internal)?;
@@ -162,6 +166,18 @@ pub fn set_widget_layout(
     }
     let at = safe.as_ref().map(|p| (p.x, p.y));
     let prefs = service(app).settings().map_err(AppError::service)?;
+    let dimensions = if expanded {
+        next.expanded_size
+    } else {
+        next.compact_size
+    };
+    let at = super::snap::target(
+        &w,
+        prefs.desktop.snap_edges.then_some(prefs.desktop.snap_gap),
+        Some(dimensions),
+    )
+    .map_err(internal)?
+    .or(at);
     let operation =
         apply_widget_layout(&w, &next, at).and_then(|_| style_widget(&w, &prefs.desktop));
     if let Err(error) = operation {
@@ -185,8 +201,17 @@ pub fn fullscreen_active(app: &AppHandle) -> bool {
 fn apply_fullscreen(app: &AppHandle) {
     let rt = app.state::<DesktopRuntime>();
     let Ok(_gate) = rt.gate.lock() else { return };
-    let Some(widget) = app.get_webview_window("widget") else { return };
-    let Some(active) = native::fullscreen_foreground(&widget) else { return };
+    reconcile_fullscreen(app);
+}
+fn reconcile_fullscreen(app: &AppHandle) {
+    let rt = app.state::<DesktopRuntime>();
+    let Some(widget) = app.get_webview_window("widget") else {
+        return;
+    };
+    let Some(active) = native::fullscreen_foreground(&widget) else {
+        return;
+    };
+    let active = active && !rt.always_above.load(Ordering::SeqCst);
     let previous = rt.fullscreen.load(Ordering::SeqCst);
     // Reconcile the actual Windows flag on foreground changes, including
     // normal-to-normal switches. Never raise the widget during fullscreen.
@@ -235,7 +260,11 @@ fn watch_fullscreen(app: AppHandle) {
                 std::thread::sleep(Duration::from_millis(80));
                 let _ = events.try_recv();
             }
-            if app.state::<DesktopRuntime>().quitting.load(Ordering::SeqCst) {
+            if app
+                .state::<DesktopRuntime>()
+                .quitting
+                .load(Ordering::SeqCst)
+            {
                 return;
             }
             apply_fullscreen(&app);
@@ -246,11 +275,8 @@ fn watch_fullscreen(app: AppHandle) {
 /// Apply the widget's opacity/lock styling and keep the configured topmost state.
 /// Both can be lost when the extended window style is rewritten or when the
 /// startup apply runs before the widget window exists.
-fn style_widget(
-    w: &tauri::WebviewWindow,
-    prefs: &DesktopSettings,
-) -> Result<(), AppError> {
-    native::widget_style(w, prefs.widget_opacity, prefs.widget_locked).map_err(internal)?;
+fn style_widget(w: &tauri::WebviewWindow, prefs: &DesktopSettings) -> Result<(), AppError> {
+    native::widget_style(w, prefs.widget_locked).map_err(internal)?;
     native::ensure_topmost(w, prefs.widget_topmost).map_err(internal)
 }
 fn service(app: &AppHandle) -> Arc<LocalService> {
@@ -311,7 +337,7 @@ fn placement(window: &tauri::WebviewWindow) -> Option<Placement> {
         Some(l) if !l.expanded => l.expanded_size,
         _ => (size.width as f64 / scale, size.height as f64 / scale),
     };
-    let p = Placement {
+    let mut p = Placement {
         label: window.label().into(),
         x: p.x,
         y: p.y,
@@ -319,6 +345,15 @@ fn placement(window: &tauri::WebviewWindow) -> Option<Placement> {
         height,
         scale,
     };
+    if layout.as_ref().is_some_and(|l| !l.expanded) {
+        if let Some(gap) = rt.snap.load(Ordering::SeqCst).checked_sub(1) {
+            if let Ok(Some((x, y))) = super::snap::target(window, Some(gap), Some((width, height)))
+            {
+                p.x = x;
+                p.y = y;
+            }
+        }
+    }
     p.valid().then_some(p)
 }
 fn apply_placement(app: &AppHandle, p: &Placement) -> Result<(), AppError> {
@@ -329,7 +364,14 @@ fn apply_placement(app: &AppHandle, p: &Placement) -> Result<(), AppError> {
         let rt = app.state::<DesktopRuntime>();
         let mut layout = rt.widget_layout.lock().map_err(internal)?;
         layout.expanded_size = (p.width, p.height);
-        return apply_widget_layout(&w, &layout, Some((p.x, p.y)));
+        let origin = match (
+            layout.expanded,
+            rt.snap.load(Ordering::SeqCst).checked_sub(1),
+        ) {
+            (false, Some(gap)) => super::snap::compact_origin(&w, p, layout.compact_size, gap),
+            _ => (p.x, p.y),
+        };
+        return apply_widget_layout(&w, &layout, Some(origin));
     } else {
         w.set_size(LogicalSize::new(p.width, p.height))
             .map_err(internal)?;
@@ -442,23 +484,54 @@ pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     }
     Ok(())
 }
-fn apply_widget(app: &AppHandle, p: &DesktopSettings) -> Result<(), AppError> {
+fn apply_widget(
+    app: &AppHandle,
+    p: &DesktopSettings,
+    previous: Option<&DesktopSettings>,
+    visibility: Option<bool>,
+) -> Result<(), AppError> {
+    let rt = app.state::<DesktopRuntime>();
     let w = app
         .get_webview_window("widget")
         .ok_or_else(|| internal("widget missing"))?;
-    if p.widget_visible {
-        native::show_widget(&w, fullscreen_active(app)).map_err(internal)?;
-    } else {
-        w.hide().map_err(internal)?;
+    rt.always_above
+        .store(p.widget_topmost && p.always_above, Ordering::SeqCst);
+    rt.widget_topmost.store(p.widget_topmost, Ordering::SeqCst);
+    if previous.is_none_or(|old| {
+        old.widget_topmost != p.widget_topmost || old.always_above != p.always_above
+    }) {
+        reconcile_fullscreen(app);
     }
-    style_widget(&w, p)?;
-    app.state::<DesktopRuntime>()
-        .widget_topmost
-        .store(p.widget_topmost, Ordering::SeqCst);
-    super::lock_control::sync(app, p)?;
-    app.state::<DesktopRuntime>()
-        .widget_locked
-        .store(p.widget_locked, Ordering::SeqCst);
+    if let Some(visible) = visibility {
+        if visible != w.is_visible().map_err(internal)? {
+            if visible {
+                // Applying a preference should leave keyboard focus in Settings.
+                native::show_widget(&w, true).map_err(internal)?;
+            } else {
+                w.hide().map_err(internal)?;
+            }
+        }
+    }
+    rt.snap.store(
+        if p.snap_edges { p.snap_gap + 1 } else { 0 },
+        Ordering::SeqCst,
+    );
+    if previous.is_none_or(|old| old.widget_locked != p.widget_locked) {
+        style_widget(&w, p)?;
+    } else if previous.is_some_and(|old| old.widget_topmost != p.widget_topmost) {
+        native::ensure_topmost(&w, p.widget_topmost).map_err(internal)?;
+    }
+    if visibility.is_some()
+        || previous.is_none_or(|old| {
+            old.widget_locked != p.widget_locked || old.widget_topmost != p.widget_topmost
+        })
+    {
+        super::lock_control::sync(app, p)?;
+    }
+    rt.widget_locked.store(p.widget_locked, Ordering::SeqCst);
+    if rt.frosted.load(Ordering::SeqCst) != p.frosted && native::material(&w, p.frosted) {
+        rt.frosted.store(p.frosted, Ordering::SeqCst);
+    }
     Ok(())
 }
 fn set_autostart(app: &AppHandle, enabled: bool) -> Result<(), AppError> {
@@ -508,7 +581,12 @@ pub(crate) fn reload_after_restore(app: &AppHandle) -> Vec<String> {
         if let Err(e) = set_autostart(app, prefs.desktop.autostart) {
             warnings.push(e.message.to_string());
         }
-        if let Err(e) = apply_widget(app, &prefs.desktop) {
+        if let Err(e) = apply_widget(
+            app,
+            &prefs.desktop,
+            None,
+            Some(prefs.desktop.widget_visible),
+        ) {
             warnings.push(e.message.to_string());
         }
         if let Err(e) = restore(app, false) {
@@ -565,11 +643,30 @@ pub fn save(
         |key| app.global_shortcut().unregister(key).map_err(internal),
     )?;
     let actual_auto = app.autolaunch().is_enabled().map_err(internal)?;
+    // A normal launch or tray open may show the workspace temporarily.
+    let visibility_changed = old.desktop.widget_visible != next.widget_visible;
+    let live_visibility = if visibility_changed {
+        Some(
+            app.get_webview_window("widget")
+                .ok_or_else(|| internal("widget missing"))?
+                .is_visible()
+                .map_err(internal)?,
+        )
+    } else {
+        None
+    };
+    let mut window_attempted = false;
     let operation = (|| {
         if next.autostart != actual_auto {
             set_autostart(app, next.autostart)?;
         }
-        apply_widget(app, &next)?;
+        window_attempted = true;
+        apply_widget(
+            app,
+            &next,
+            Some(&old.desktop),
+            visibility_changed.then_some(next.widget_visible),
+        )?;
         db.with_database(|db| db.save_desktop(next.clone(), expected))
             .map_err(AppError::service)
     })();
@@ -601,7 +698,9 @@ pub fn save(
             if next.autostart != actual_auto && set_autostart(app, actual_auto).is_err() {
                 warn(app, "启动项补偿失败，请检查设置中的实际状态。");
             }
-            if apply_widget(app, &old.desktop).is_err() {
+            if window_attempted
+                && apply_widget(app, &old.desktop, Some(&next), live_visibility).is_err()
+            {
                 warn(app, "窗口设置补偿失败，请重新应用设置。");
             }
             if let Ok(mut state) = rt.status.lock() {
@@ -642,7 +741,11 @@ pub fn visibility(app: &AppHandle, visible: bool) -> Result<(), AppError> {
     let snapshot = match result {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            let rollback = if previous { native::show_widget(&w, fullscreen_active(app)) } else { w.hide() };
+            let rollback = if previous {
+                native::show_widget(&w, fullscreen_active(app))
+            } else {
+                w.hide()
+            };
             if let Err(e) = rollback {
                 log::warn!("widget visibility rollback failed: {e}");
             }
@@ -743,9 +846,18 @@ pub fn initialize(app: AppHandle, background: bool) {
         }
         // Resolve the initial monitor after placement, before making the widget visible.
         apply_fullscreen(&app);
-        if let Err(e) = apply_widget(&app, &settings.desktop) {
+        let Ok(startup_gate) = rt.gate.lock() else {
+            return;
+        };
+        if let Err(e) = apply_widget(
+            &app,
+            &settings.desktop,
+            None,
+            Some(settings.desktop.widget_visible),
+        ) {
             warn(&app, e.message);
         }
+        drop(startup_gate);
         // Moving the portable/install folder must not leave an existing,
         // explicitly enabled startup entry pointing at the old executable.
         if settings.desktop.autostart && app.autolaunch().is_enabled().unwrap_or(false) {
@@ -912,8 +1024,13 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let unlock = MenuItem::with_id(app, "unlock-widget", "解锁悬浮窗", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "打开设置", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出 TaskDock", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&workspace, &quick, &widget, &unlock, &settings, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("taskdock")
+    let menu = Menu::with_items(
+        app,
+        &[&workspace, &quick, &widget, &unlock, &settings, &quit],
+    )?;
+    let tray_icon = tauri::image::Image::new(include_bytes!("../../icons/tray-32x32.rgba"), 32, 32);
+    let tray = TrayIconBuilder::with_id("taskdock")
+        .icon(tray_icon)
         .tooltip("TaskDock · 本地待办")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -959,9 +1076,6 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                 open_workspace(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     Ok(())
 }

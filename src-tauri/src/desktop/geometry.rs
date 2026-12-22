@@ -97,7 +97,16 @@ pub fn fit(label: &str, saved: Option<&Placement>, areas: &[WorkArea]) -> Option
     });
     let (x, y) = if on_target {
         let p = saved.unwrap();
-        (p.x.clamp(area.x, maxx), p.y.clamp(area.y, maxy))
+        // Preserve an already visible frameless widget's exact edge gap.
+        // For genuinely off-screen placements retain the safe recovery margins.
+        let fits_x = label == "widget"
+            && p.x - area.x + (width * area.scale).round() as i32 <= area.width as i32;
+        let fits_y = label == "widget"
+            && p.y - area.y + (height * area.scale).round() as i32 <= area.height as i32;
+        (
+            if fits_x { p.x } else { p.x.clamp(area.x, maxx) },
+            if fits_y { p.y } else { p.y.clamp(area.y, maxy) },
+        )
     } else if label == "widget" {
         ((maxx - 24).max(area.x), (area.y + 24).min(maxy))
     } else {
