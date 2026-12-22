@@ -36,7 +36,7 @@ pub struct DesktopRuntime {
     widget_locked: AtomicBool,
     widget_topmost: AtomicBool,
     always_above: AtomicBool,
-    frosted: AtomicBool,
+    glass_radius: AtomicU8,
     text_only: AtomicBool,
     // Zero disables snap, otherwise the value is gap in DIP plus one.
     snap: AtomicU8,
@@ -103,7 +103,8 @@ fn apply_widget_layout(
         w.set_size(LogicalSize::new(safe.width, safe.height))
             .map_err(internal)?;
         w.set_resizable(false).map_err(internal)?;
-        w.set_position(PhysicalPosition::new(safe.x, safe.y))
+        let origin = at.unwrap_or((safe.x, safe.y));
+        w.set_position(PhysicalPosition::new(origin.0, origin.1))
             .map_err(internal)?;
     }
     Ok(())
@@ -191,7 +192,7 @@ pub fn set_widget_layout(
     }
     *layout = next;
     rt.text_only.store(text_only, Ordering::SeqCst);
-    sync_material(&rt, &w, prefs.desktop.frosted);
+    sync_material(&rt, &w, prefs.desktop.frosted, expanded);
     super::lock_control::sync(app, &prefs.desktop)?;
     Ok(())
 }
@@ -490,10 +491,12 @@ pub fn present(app: &AppHandle, label: &str) -> Result<(), AppError> {
     Ok(())
 }
 // Both settings changes and layout changes must respect the current presentation.
-fn sync_material(rt: &DesktopRuntime, w: &tauri::WebviewWindow, frosted: bool) {
+fn sync_material(rt: &DesktopRuntime, w: &tauri::WebviewWindow, frosted: bool, expanded: bool) {
     let enabled = frosted && !rt.text_only.load(Ordering::SeqCst);
-    if rt.frosted.load(Ordering::SeqCst) != enabled && native::material(w, enabled) {
-        rt.frosted.store(enabled, Ordering::SeqCst);
+    // Match the two CSS radii. Plain mode must also clear the native clip.
+    let radius = if !enabled { 0 } else if expanded { 20 } else { 10 };
+    if rt.glass_radius.load(Ordering::SeqCst) != radius && native::material(w, enabled, radius) {
+        rt.glass_radius.store(radius, Ordering::SeqCst);
     }
 }
 fn apply_widget(
@@ -552,13 +555,14 @@ fn apply_widget(
         super::lock_control::sync(app, p)?;
     }
     rt.widget_locked.store(p.widget_locked, Ordering::SeqCst);
-    sync_material(&rt, &w, p.frosted);
+    let expanded = rt.widget_layout.lock().map_err(internal)?.expanded;
+    sync_material(&rt, &w, p.frosted, expanded);
     // Tool windows follow the saved blur preference independently of the
     // widget's text-only presentation. Do not reset them on widget resizes.
     if previous.map_or(p.frosted, |old| old.frosted != p.frosted) {
         for label in ["editor", "settings", "quick-entry", "food"] {
             if let Some(tool) = app.get_webview_window(label) {
-                if !native::material(&tool, p.frosted) {
+                if !native::material(&tool, p.frosted, 0) {
                     log::warn!("Could not update background for {label}");
                 }
             }

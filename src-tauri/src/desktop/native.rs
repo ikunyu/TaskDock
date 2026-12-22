@@ -324,10 +324,125 @@ fn layered_alpha(_window: &tauri::WebviewWindow, _alpha: u8) -> tauri::Result<()
     Ok(())
 }
 
-pub fn material(window: &tauri::WebviewWindow, enabled: bool) -> bool {
+#[cfg(windows)]
+mod glass_frame {
+    use windows_sys::Win32::{
+        Foundation::{HWND, RECT},
+        Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+            WindowsAndMessaging::*,
+        },
+    };
+
+    // Keep WS_THICKFRAME for native resize. The widget has no taskbar or
+    // minimize action, unlike the tool windows with custom caption buttons.
+    const WIDGET: usize = 1 << 8;
+    fn frame_bits(widget: bool) -> u32 {
+        if widget {
+            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+        } else {
+            WS_CAPTION
+        }
+    }
+
+    // CSS clips the WebView, but the system blur covers the entire HWND.
+    unsafe fn clip(hwnd: HWND, radius: usize) {
+        if radius == 0 || IsIconic(hwnd) != 0 {
+            return;
+        }
+        let mut bounds = RECT::default();
+        if GetWindowRect(hwnd, &mut bounds) == 0 {
+            return;
+        }
+        let diameter = (2 * radius as i32 * GetDpiForWindow(hwnd).max(96) as i32 + 48) / 96;
+        let region = CreateRoundRectRgn(
+            0,
+            0,
+            bounds.right - bounds.left + 1,
+            bounds.bottom - bounds.top + 1,
+            diameter,
+            diameter,
+        );
+        // Windows owns the region only after a successful call.
+        if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
+
+    unsafe extern "system" fn frame(
+        hwnd: HWND,
+        msg: u32,
+        wp: usize,
+        lp: isize,
+        id: usize,
+        data: usize,
+    ) -> isize {
+        let radius = data & 0xff;
+        match msg {
+            // SetWindowRgn can trigger non-client painting even without
+            // WS_CAPTION. Keep Tao's focus handling but suppress the repaint.
+            WM_NCPAINT => return 0,
+            WM_NCACTIVATE => return DefSubclassProc(hwnd, msg, wp, -1),
+            WM_STYLECHANGING if wp as i32 == GWL_STYLE && lp != 0 => {
+                // Tao rewrites the style when resizing or locking the widget.
+                (*(lp as *mut STYLESTRUCT)).styleNew &= !frame_bits(data & WIDGET != 0);
+            }
+            WM_NCDESTROY => {
+                RemoveWindowSubclass(hwnd, Some(frame), id);
+            }
+            _ => {}
+        }
+        let result = DefSubclassProc(hwnd, msg, wp, lp);
+        if matches!(msg, WM_SIZE | WM_DPICHANGED) && radius != 0 {
+            thread_local! {
+                static CLIPPING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            }
+            if !CLIPPING.replace(true) {
+                clip(hwnd, radius);
+                CLIPPING.set(false);
+            }
+        }
+        result
+    }
+
+    pub fn apply(hwnd: HWND, radius: u8, widget: bool) -> tauri::Result<()> {
+        // Called on the HWND owner thread for frameless windows only.
+        unsafe {
+            let data = radius as usize | if widget { WIDGET } else { 0 };
+            if SetWindowSubclass(hwnd, Some(frame), 0x5446, data) == 0 {
+                return Err(std::io::Error::other("cannot attach glass frame").into());
+            }
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            let bits = frame_bits(widget);
+            if style & bits != 0 {
+                SetWindowLongW(hwnd, GWL_STYLE, (style & !bits) as i32);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            if widget && radius == 0 {
+                SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+            } else {
+                clip(hwnd, radius as usize);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn material(window: &tauri::WebviewWindow, enabled: bool, radius: u8) -> bool {
     #[cfg(windows)]
     {
         match on_window_thread(window, move |target| {
+            glass_frame::apply(target.hwnd()?.0 as _, radius, target.label() == "widget")?;
             set_backdrop(target, enabled).or_else(|error| {
                 log::debug!("System backdrop unavailable: {error}");
                 set_legacy_blur(target, enabled)
