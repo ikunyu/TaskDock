@@ -142,6 +142,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside));
       <button
         v-for="item in shortcuts"
         :key="item.days"
+        :aria-pressed="modelValue === relative(item.days)"
         type="button"
         :disabled="disabled || !allowed(relative(item.days))"
         @click="select(relative(item.days))"

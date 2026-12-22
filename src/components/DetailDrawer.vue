@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import ReminderEditor from './ReminderEditor.vue';
 import { reminderForm, applyReminder } from '../domain/reminders';
 import { shiftDate } from '../domain/weeks';
@@ -96,22 +96,32 @@ const reminderDeadline = computed(() => {
     return toLocalDateTime(draft.dueAt);
   return deadlineDate.value + 'T23:59';
 });
-watch([dueKind, repeating, deadlineDate], () => {
-  reminder.value.canUseDeadline = !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
-}, { immediate:true, flush:'sync' });
+watch(
+  [dueKind, repeating, deadlineDate],
+  () => {
+    reminder.value.canUseDeadline =
+      !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
+  },
+  { immediate: true, flush: 'sync' },
+);
 let anchorDay = deadlineDate.value;
-watch(deadlineDate, (day) => {
-  if (!day) return;
-  const r = reminder.value;
-  if (anchorDay && r.time && r.explicit && r.enabled) {
-    const days = (Date.parse(day) - Date.parse(anchorDay)) / 86400000;
-    r.time = shiftDate(r.time.slice(0, 10), days) + r.time.slice(10);
-  }
-  anchorDay = day;
-}, {flush:'sync'});
+watch(
+  deadlineDate,
+  (day) => {
+    if (!day) return;
+    const r = reminder.value;
+    if (anchorDay && r.time && r.explicit && r.enabled) {
+      const days = (Date.parse(day) - Date.parse(anchorDay)) / 86400000;
+      r.time = shiftDate(r.time.slice(0, 10), days) + r.time.slice(10);
+    }
+    anchorDay = day;
+  },
+  { flush: 'sync' },
+);
 function setDeadlineDate(value: string | null) {
   deadlineDate.value = value ?? '';
-  if (dueTime.value) dueTime.value = value ? `${value}T${dueTime.value.slice(11)}` : '';
+  if (dueTime.value || dueKind.value === 'time')
+    dueTime.value = value ? value + 'T' + (dueTime.value.slice(11) || '23:59') : '';
 }
 function setDueKind(event: Event) {
   dueKind.value = (event.target as HTMLSelectElement).value as typeof dueKind.value;
@@ -121,8 +131,9 @@ function setDueKind(event: Event) {
     draft.schedule = { ...draft.schedule, atDeadline: false, beforeMinutes: [] };
   }
 }
-function syncExactDate() {
-  if (dueTime.value) deadlineDate.value = dueTime.value.slice(0, 10);
+function syncExactDate(event: Event) {
+  const value = (event.target as HTMLInputElement).value;
+  if (value) deadlineDate.value = value.slice(0, 10);
 }
 const error = ref(''),
   deleteError = ref(''),
@@ -137,8 +148,26 @@ function formState() {
     kind: dueKind.value,
   });
 }
-let baseline = formState();
-const dirty = computed(() => formState() !== baseline);
+const baseline = ref(formState());
+const dirty = computed(() => formState() !== baseline.value);
+defineExpose({ dirty });
+const notesOpen = ref(!!draft.description);
+watch(error, async (message) => {
+  if (!message) return;
+  await nextTick();
+  document.querySelector('.task-form > .form-error')?.scrollIntoView({ block: 'nearest' });
+});
+const stepsOpen = ref(!!draft.subtasks.length);
+const steps = ref<HTMLElement>();
+async function addStep() {
+  if (store.busy || draft.subtasks.length >= 200) return;
+  stepsOpen.value = true;
+  draft.subtasks.push({ id: null, title: '', completed: false });
+  await nextTick();
+  steps.value
+    ?.querySelector<HTMLInputElement>('.subtask-edit-row:last-child input:not([type=checkbox])')
+    ?.focus();
+}
 const stale = computed(() => !!props.task && props.task.version !== baseVersion.value);
 const previewProgress = computed(
   () => `${draft.subtasks.filter((item) => item.completed).length}/${draft.subtasks.length}`,
@@ -157,7 +186,7 @@ async function reload() {
   await store.refresh();
   const latest = store.tasks.find((item) => item.id === props.task?.id);
   if (!latest || latest.deletedAt) {
-    error.value = '此任务已被删除，当前草稿保留，请关闭抽屉返回任务列表。';
+    error.value = '此任务已被删除，当前草稿保留，请关闭窗口返回任务列表。';
     return;
   }
   Object.assign(draft, taskDraft(latest));
@@ -168,12 +197,20 @@ async function reload() {
   dueTime.value = savedDeadline.time;
   dueKind.value = savedDeadline.kind;
   reminder.value = reminderForm(draft.schedule);
-  reminder.value.canUseDeadline = !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
+  reminder.value.canUseDeadline =
+    !!deadlineDate.value && (repeating.value || dueKind.value !== 'none');
   anchorDay = deadlineDate.value;
-  baseline = formState();
+  baseline.value = formState();
+  notesOpen.value = !!draft.description;
+  stepsOpen.value = !!draft.subtasks.length;
   error.value = '';
 }
+function saveShortcut(event: KeyboardEvent) {
+  if (event.isComposing || event.repeat || discard.value || removing.value) return;
+  (event.currentTarget as HTMLFormElement).requestSubmit();
+}
 async function save() {
+  if (store.busy || stale.value || discard.value || removing.value) return;
   error.value = '';
   store.tick();
   try {
@@ -228,10 +265,15 @@ async function save() {
       const deadline = Date.parse(reminderDeadline.value);
       const previous = props.task?.schedule?.config;
       const moved = !unchanged;
-      const invalidOffset = value.schedule.beforeMinutes.some((minutes) =>
-        (moved || !previous?.beforeMinutes.includes(minutes)) && deadline - minutes * 60000 <= Date.now(),
+      const invalidOffset = value.schedule.beforeMinutes.some(
+        (minutes) =>
+          (moved || !previous?.beforeMinutes.includes(minutes)) &&
+          deadline - minutes * 60000 <= Date.now(),
       );
-      if (invalidOffset || (value.schedule.atDeadline && (moved || !previous?.atDeadline) && deadline <= Date.now())) {
+      if (
+        invalidOffset ||
+        (value.schedule.atDeadline && (moved || !previous?.atDeadline) && deadline <= Date.now())
+      ) {
         error.value = '所选提醒时间已过，请调整截止时间或提前量。';
         return;
       }
@@ -269,7 +311,11 @@ async function remove() {
     :busy="store.busy"
     @close="close"
   >
-    <form class="task-form" @submit.prevent="save">
+    <form class="task-form" @submit.prevent="save" @keydown.ctrl.enter.prevent="saveShortcut">
+      <div class="tool-heading">
+        <h2>{{ wishlist ? (task ? '编辑心愿' : '新建心愿') : task ? '编辑任务' : '新建任务' }}</h2>
+        <small v-if="dirty">未保存</small>
+      </div>
       <p v-if="task" class="muted small">
         {{
           task.status === 'completed'
@@ -278,7 +324,6 @@ async function remove() {
               ? '等待实现'
               : '进行中'
         }}
-        · 版本 {{ baseVersion }}
       </p>
       <div v-if="stale" class="note-card">
         其他窗口已修改此任务，当前草稿已保留。<AppButton
@@ -288,41 +333,17 @@ async function remove() {
           >放弃草稿并重新载入</AppButton
         >
       </div>
-      <label
+      <label class="edit-title"
         >{{ wishlist ? '心愿' : '任务标题'
         }}<input
           v-model="draft.title"
+          class="editor-title-input"
           required
           maxlength="500"
           :disabled="store.busy"
           :placeholder="wishlist ? '比如：买一台电脑' : '想完成什么？'"
       /></label>
-      <RepeatEditor
-        v-if="!wishlist"
-        :minimum-date="minimumDate"
-        :model-value="draft.schedule ?? emptySchedule()"
-        :busy="store.busy"
-        :start-date="deadlineDate"
-        :start-visible="!task"
-        :following-date-changed="
-          !!task?.schedule?.seriesId &&
-          draft.repeatScope === 'following' &&
-          deadlineDate !== savedDeadline.date &&
-          deadlineDate !== task.plannedDate
-        "
-        @update:model-value="draft.schedule = $event"
-        @update:start-date="setDeadlineDate"
-      />
-      <label
-        >任务描述<textarea
-          v-model="draft.description"
-          rows="3"
-          maxlength="20000"
-          :disabled="store.busy"
-          placeholder="补充说明、步骤或想法…"
-        />
-      </label>
-      <div class="form-grid">
+      <div v-if="!wishlist || legacyScheduling" class="edit-schedule">
         <DateField
           v-if="!wishlist && (!repeating || task)"
           :model-value="deadlineDate"
@@ -332,6 +353,51 @@ async function remove() {
           required
           :disabled="store.busy"
         />
+        <template v-if="(!wishlist || legacyScheduling) && !repeating">
+          <DateField
+            v-if="wishlist && (dueKind !== 'none' || draft.dueAt || draft.dueDate)"
+            :model-value="deadlineDate"
+            @update:model-value="setDeadlineDate"
+            label="截止日期（旧记录）"
+            :min="minimumDate"
+            :disabled="store.busy"
+          />
+          <label
+            >截止方式<select :value="dueKind" :disabled="store.busy" @change="setDueKind">
+              <option value="none">无截止</option>
+              <option value="date">仅日期</option>
+              <option value="time">精确时间</option>
+            </select></label
+          >
+          <label v-if="dueKind === 'time'"
+            >截止时间<input
+              v-model="dueTime"
+              type="datetime-local"
+              required
+              :min="`${minimumDate}T00:00`"
+              max="9999-12-31T23:59"
+              :disabled="store.busy"
+              @input="syncExactDate"
+          /></label>
+        </template>
+        <RepeatEditor
+          v-if="!wishlist"
+          :minimum-date="minimumDate"
+          :model-value="draft.schedule ?? emptySchedule()"
+          :busy="store.busy"
+          :start-date="deadlineDate"
+          :start-visible="!task"
+          :following-date-changed="
+            !!task?.schedule?.seriesId &&
+            draft.repeatScope === 'following' &&
+            deadlineDate !== savedDeadline.date &&
+            deadlineDate !== task.plannedDate
+          "
+          @update:model-value="draft.schedule = $event"
+          @update:start-date="setDeadlineDate"
+        />
+      </div>
+      <div class="form-grid edit-meta">
         <label
           >优先级<select v-model="draft.priority" :disabled="store.busy">
             <option value="none">无优先级</option>
@@ -340,48 +406,23 @@ async function remove() {
             <option value="high">高</option>
           </select></label
         >
-      </div>
-      <template v-if="(!wishlist || legacyScheduling) && !repeating">
-        <DateField
-          v-if="wishlist && (dueKind !== 'none' || draft.dueAt || draft.dueDate)"
-          :model-value="deadlineDate"
-          @update:model-value="setDeadlineDate"
-          label="截止日期（旧记录）"
-          :min="minimumDate"
-          :disabled="store.busy"
-        />
         <label
-          >截止方式（最晚完成，可不设）<select
-            :value="dueKind"
-            :disabled="store.busy"
-            @change="setDueKind"
-          >
-            <option value="none">无截止</option>
-            <option value="date">仅日期（当天结束前）</option>
-            <option value="time">精确时间（本地时间）</option>
+          >分类<select v-model="draft.categoryId" :disabled="store.busy">
+            <option :value="null">无分类</option>
+            <option v-for="category in store.categories" :key="category.id" :value="category.id">
+              {{ category.name }}
+            </option>
           </select></label
         >
-        <label v-if="dueKind === 'time'"
-          >截止时间<input
-            v-model="dueTime"
-            type="datetime-local"
-            required
-            :min="`${minimumDate}T00:00`"
-            max="9999-12-31T23:59"
-            :disabled="store.busy"
-            @input="syncExactDate"
-        /></label>
-      </template>
-      <label
-        >分类<select v-model="draft.categoryId" :disabled="store.busy">
-          <option :value="null">无分类</option>
-          <option v-for="category in store.categories" :key="category.id" :value="category.id">
-            {{ category.name }}
-          </option>
-        </select></label
-      >
+      </div>
       <template v-if="!wishlist || legacyScheduling">
-        <ReminderEditor v-model="reminder" :busy="store.busy" :minimum="minimumDate" :deadline="reminderDeadline" :recurring="repeating" />
+        <ReminderEditor
+          v-model="reminder"
+          :busy="store.busy"
+          :minimum="minimumDate"
+          :deadline="reminderDeadline"
+          :recurring="repeating"
+        />
         <div v-for="reminder in activeReminders" :key="reminder.id" class="note-card">
           <p>到期提醒 · {{ formatInstant(reminder.scheduledAt) }}</p>
           <div class="schedule-options">
@@ -408,18 +449,36 @@ async function remove() {
           修改后续规则会保留完成历史，重新安排此后未完成实例。选择“不重复”并保存此次及此后，可结束重复。
         </p>
       </template>
-      <div class="section-heading">
-        <h3>
-          子任务 <small class="muted">{{ previewProgress }}</small>
-        </h3>
+      <div class="editor-extras">
+        <AppButton :aria-expanded="notesOpen" @click="notesOpen = !notesOpen">{{
+          notesOpen ? '收起备注' : draft.description ? '查看备注' : '＋ 备注'
+        }}</AppButton>
         <AppButton
-          :disabled="store.busy || draft.subtasks.length >= 200"
-          @click="draft.subtasks.push({ id: null, title: '', completed: false })"
-          >添加子任务</AppButton
+          v-if="draft.subtasks.length"
+          :aria-expanded="stepsOpen"
+          @click="stepsOpen = !stepsOpen"
+          >子任务 {{ previewProgress }}</AppButton
+        >
+        <AppButton :disabled="store.busy || draft.subtasks.length >= 200" @click="addStep"
+          >＋ 子任务</AppButton
         >
       </div>
-      <p class="muted small">全部子任务完成后，父任务仍由你手动完成。</p>
-      <div class="subtask-editor">
+      <label v-show="notesOpen"
+        >备注<textarea
+          v-model="draft.description"
+          rows="3"
+          maxlength="20000"
+          :disabled="store.busy"
+          placeholder="补充说明、步骤或想法…"
+        />
+      </label>
+
+      <div
+        ref="steps"
+        v-show="stepsOpen && draft.subtasks.length"
+        class="subtask-editor"
+        @invalid.capture="stepsOpen = true"
+      >
         <div
           v-for="(item, index) in draft.subtasks"
           :key="item.id ?? `draft-${index}`"
@@ -464,7 +523,7 @@ async function remove() {
       <p v-if="error" class="form-error" role="alert">
         {{ error
         }}<AppButton v-if="task && !stale" variant="ghost" :disabled="store.busy" @click="reload"
-          >重新载入任务</AppButton
+          >放弃草稿并重新载入</AppButton
         >
       </p>
       <div class="dialog-actions">
@@ -476,19 +535,22 @@ async function remove() {
             deleteError = '';
             removing = true;
           "
-          >删除任务</AppButton
+          >{{ wishlist ? '删除心愿' : '删除任务' }}</AppButton
         ><AppButton :disabled="store.busy" @click="close">取消</AppButton
-        ><AppButton type="submit" variant="primary" :disabled="store.busy || stale">{{
-          store.busy ? '正在保存…' : wishlist ? '保存心愿' : '保存任务'
-        }}</AppButton>
+        ><AppButton
+          type="submit"
+          title="Ctrl + Enter 保存"
+          variant="primary"
+          :disabled="store.busy || stale"
+          >{{ store.busy ? '正在保存…' : wishlist ? '保存心愿' : '保存任务' }}</AppButton
+        >
       </div>
-      <p v-if="dirty" class="muted small">有未保存的修改</p>
     </form>
   </DialogFrame>
   <ConfirmDialog
     v-if="discard"
     title="放弃修改"
-    message="关闭抽屉将放弃未保存的草稿，已保存内容不会改变。"
+    message="关闭后将放弃这次修改，已保存内容不受影响。"
     confirm-label="放弃修改"
     @cancel="discard = false"
     @confirm="emit('close')"

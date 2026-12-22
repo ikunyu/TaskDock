@@ -1,0 +1,526 @@
+.tool-caption {
+  display: flex;
+  flex: 0 0 34px;
+  padding: 3px 5px 0 0;
+  user-select: none;
+}
+.tool-caption span {
+  flex: 1;
+  padding-left: 18px;
+  font:
+    600 12px/31px 'Segoe UI',
+    sans-serif;
+  color: var(--muted);
+}
+.tool-caption button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+}
+.tool-caption svg {
+  width: 14px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.tool-caption button:hover {
+  background: var(--fill);
+}
+.tool-caption button:last-child:hover {
+  background: #c63241;
+  color: white;
+}
+/* One glass layer per native window. Teleported confirmations inherit the same
+   palette from the document, but use a stronger tint than the workspace. */
+html[data-window]:not([data-window='widget']) {
+  background: transparent;
+}
+html[data-window] {
+  --tool-card: light-dark(#f6fcff8f, #b9e4ff13);
+  --tool-edge: var(--shine);
+  --tool-control: light-dark(#ffffff91, #05172e63);
+  --tool-shadow: inset 0 1px 1px var(--shine), 0 4px 14px #062d4709;
+  --tool-bar: color-mix(in srgb, var(--glass) 87%, transparent);
+}
+html[data-window]:not([data-window='widget']),
+html[data-window] .dialog-backdrop {
+  --text: var(--glass-ink);
+  --muted: light-dark(#364f64, #c3d9e9);
+  --accent: light-dark(#007780, #006e79);
+  --accent-hover: #005e69;
+  --accent-soft: light-dark(#06a8b825, #5fe8ee2e);
+  --fill: light-dark(#f7fcff8a, #c8edff1c);
+  --fill-strong: light-dark(#fffd, #c8edff30);
+  --border: light-dark(#0d456b29, #bce4ff40);
+  --surface: light-dark(#f3faff, #132b41);
+  --canvas: var(--surface);
+  --error-text: light-dark(#a52430, #ffadb0);
+  --success: light-dark(#00675c, #6ce8ce);
+  color: var(--text);
+}
+.application:is(.window-settings, .window-editor, .window-food, .window-quick-entry) {
+  background:
+    var(--glass-light), color-mix(in srgb, var(--glass) var(--tool-opacity, 90%), transparent);
+  box-shadow: var(--glass-rim);
+  color: var(--text);
+}
+.application:is(.window-editor, .window-settings) .dialog-bare-panel,
+.application.window-quick-entry .quick-layout,
+.application.window-food .food-window {
+  background: transparent;
+  scrollbar-gutter: auto;
+}
+.application:is(.window-editor, .window-settings) :is(.editor-frame, .settings-frame) {
+  min-height: 0;
+  flex: 1;
+}
+html[data-window] .dialog-backdrop {
+  background: #031b324d;
+  backdrop-filter: blur(14px);
+}
+html[data-window] .dialog-backdrop .dialog-panel {
+  border-radius: 20px;
+  background: var(--glass-light), color-mix(in srgb, var(--glass) 95%, transparent);
+  box-shadow:
+    var(--glass-rim),
+    0 18px 52px #05264233;
+}
+html[data-window] .dialog-backdrop .dialog-heading {
+  background: var(--glass);
+}
+.application:is(.window-editor, .window-settings, .window-quick-entry, .window-food)
+  :is(input:not([type='range'], [type='checkbox'], [type='color']), textarea, select) {
+  background-color: var(--tool-control);
+  border: 1px solid var(--tool-edge);
+  border-radius: 11px;
+  color: var(--text);
+}
+.application:is(.window-editor, .window-settings, .window-quick-entry, .window-food)
+  :is(input, textarea, select, button):focus-visible {
+  outline: 2px solid var(--glass-accent);
+  outline-offset: 1px;
+}
+.application:is(.window-editor, .window-settings, .window-quick-entry, .window-food) select option {
+  background: var(--surface);
+  color: var(--text);
+}
+html[data-window]:not([data-window='widget'])
+  .app-button:not(.button-danger, .button-ghost, .button-primary) {
+  box-shadow: inset 0 0 0 1px var(--shine);
+}
+html[data-window] .button-primary {
+  background: linear-gradient(140deg, #007e88, #006873);
+  color: white;
+  box-shadow:
+    inset 0 1px 1px #ffffff6b,
+    0 3px 8px #00566022;
+}
+html[data-window] .button-primary:hover:enabled {
+  background: var(--accent-hover);
+}
+.window-food .wheel-filters,
+.window-food .wheel-candidates li:not(.picked) {
+  box-shadow: var(--tool-shadow);
+}
+:root[data-theme='dark']
+  .application:is(.window-editor, .window-settings, .window-quick-entry, .window-food)
+  :is(
+    .date-calendar-grid button[aria-pressed='true'],
+    .reminder-presets button[aria-pressed='true'],
+    .update-panel a
+  ) {
+  color: var(--glass-accent);
+}
+.tool-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.tool-heading h2,
+.application.window-food .food-wheel header h2 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+.tool-heading small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.window-editor .task-form {
+  gap: 12px;
+  scroll-padding-bottom: 84px;
+}
+.window-editor .task-form > * {
+  flex-shrink: 0;
+}
+.window-editor .task-form > p {
+  margin: 0;
+}
+.window-editor .task-form .edit-title input,
+.window-quick-entry .quick-input {
+  font-size: 17px;
+  font-weight: 500;
+  border-radius: 13px;
+  background: var(--tool-card);
+  border: 1px solid var(--tool-edge);
+  padding: 12px 14px;
+}
+.window-editor .edit-schedule,
+.window-editor .edit-meta,
+.window-editor .schedule-editor,
+.window-settings .pref-block,
+.window-settings .settings-page:is(#settings-page-status, #settings-page-data),
+.window-settings .reminder-center {
+  border-radius: 18px;
+  padding: 14px 16px;
+  background: var(--tool-card);
+  border: 1px solid var(--tool-edge);
+  box-shadow: var(--tool-shadow);
+  min-width: 0;
+}
+.edit-schedule,
+.window-editor .edit-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.edit-schedule > .date-field,
+.edit-schedule > .repeat-editor.active,
+.edit-schedule > label:has(input[type='datetime-local']) {
+  grid-column: 1/-1;
+}
+.edit-schedule > label,
+.edit-schedule .repeat-editor label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.edit-schedule .repeat-toggle {
+  flex: 1;
+}
+.edit-schedule .repeat-editor.active {
+  padding: 0;
+  background: none;
+}
+.edit-schedule > .date-field {
+  width: 100%;
+}
+.edit-schedule .date-input-row input {
+  height: 36px;
+}
+.window-editor .editor-extras {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.editor-extras [aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+.window-editor .task-form > .dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  order: 2;
+  margin: auto -22px 0;
+  padding: 12px 22px 18px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--glass) 28%, transparent));
+  backdrop-filter: blur(18px);
+}
+.window-editor .task-form > .dialog-actions .app-button {
+  min-height: 36px;
+  border-radius: 12px;
+}
+.window-editor .task-form > .dialog-actions .button-danger {
+  margin-right: auto;
+}
+.window-editor .task-form > .dialog-actions .button-secondary:not(:hover) {
+  background: var(--field);
+  border: 1px solid var(--shine);
+  box-shadow: none;
+}
+.window-editor .task-form > .form-error {
+  margin: 0;
+  order: 1;
+}
+.window-quick-entry .quick-layout {
+  gap: 12px;
+  padding: 18px 22px;
+}
+.window-quick-entry .quick-meta {
+  margin: 0;
+  align-items: flex-start;
+}
+.window-quick-entry .quick-actions {
+  padding: 0;
+}
+.window-settings .desktop-settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.window-settings .settings-tabs {
+  margin: 0;
+  padding: 14px 16px 12px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.window-settings .settings-tabs button {
+  font-size: 13px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  flex: 1 0 auto;
+}
+.window-settings .settings-tabs button[aria-selected='true'] {
+  background: var(--tool-card);
+  color: var(--glass-ink);
+  border-color: var(--tool-edge);
+  font-weight: 650;
+  box-shadow:
+    var(--tool-shadow),
+    inset 0 -2px var(--glass-accent);
+}
+.settings-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  scrollbar-width: thin;
+}
+.window-settings #preferences {
+  margin: 0;
+  display: block;
+}
+#preferences fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.window-settings .settings-page,
+.pref-block {
+  display: grid;
+  gap: 14px;
+}
+.pref-block :is(h3, p) {
+  margin: 0;
+}
+.pref-block h3 {
+  font-size: 15px;
+}
+.pref-block > label:not(.setting-check) {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.pref-block > .app-button {
+  justify-self: start;
+}
+.pref-block > .setting-check {
+  justify-content: space-between;
+  cursor: pointer;
+}
+.pref-block .setting-check input {
+  appearance: none;
+  order: 1;
+  margin: 0;
+  width: 34px;
+  height: 20px;
+  border-radius: 12px;
+  background: var(--fill-strong);
+  padding: 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pref-block .setting-check input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #15314555;
+}
+.pref-block .setting-check input:checked {
+  background: var(--accent);
+}
+.pref-block .setting-check input:checked::before {
+  transform: translateX(14px);
+}
+.pref-block input[type='range'] {
+  margin: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.pref-block .theme-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pref-block .theme-select select {
+  width: auto;
+  min-width: 130px;
+}
+.window-settings .preferences-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  background: var(--tool-bar);
+  border-top: 1px solid var(--shine);
+}
+.preferences-actions:empty {
+  display: none;
+}
+.preferences-actions > span {
+  flex: 1;
+  min-width: 0;
+  max-height: 76px;
+  overflow: auto;
+  margin: 0;
+  font-size: 12px;
+}
+.preferences-actions button {
+  flex-shrink: 0;
+}
+.pref-preview {
+  display: grid;
+  place-items: center;
+  min-height: 130px;
+  position: relative;
+  padding: 14px;
+  border-radius: 17px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 80% 100% at 0% 115%, #143e57 52%, transparent 53%),
+    radial-gradient(ellipse 90% 110% at 100% 108%, #416f92 54%, transparent 55%),
+    linear-gradient(167deg, #f6d1b9, #8cb7d9 56%, #284461);
+}
+.pref-preview > span {
+  position: absolute;
+  left: 13px;
+  bottom: 10px;
+  font-size: 11px;
+  color: white;
+}
+.sample-widget {
+  --tint: var(--glass);
+  width: min(240px, 72%);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tint) var(--sample-bg), transparent);
+  padding: 12px 16px;
+  box-shadow:
+    inset 0 1px 3px #fff9,
+    0 4px 14px #082b4833;
+  border: 1px solid var(--tool-edge);
+}
+
+.sample-widget.frost {
+  backdrop-filter: blur(12px);
+}
+.sample-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 9px;
+  white-space: nowrap;
+}
+.sample-line small {
+  margin-left: auto;
+  border-radius: 9px;
+  padding: 2px 6px;
+  background: #29ced64a;
+}
+.sample-line i {
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid currentColor;
+  border-radius: 100%;
+}
+@media (max-width: 465px) {
+  .edit-schedule,
+  .window-editor .edit-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .window-editor .task-form > .dialog-actions {
+    gap: 5px;
+  }
+}
+.application:is(.window-editor, .window-quick-entry) .date-shortcuts button[aria-pressed='true'] {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+.application.window-quick-entry .quick-meta {
+  flex-wrap: wrap;
+}
+.application.window-quick-entry .quick-meta .date-field {
+  flex: 1 0 210px;
+}
+.application.window-quick-entry .quick-meta label select {
+  max-width: 140px;
+}
+.application.window-settings .desktop-settings > .note-card {
+  margin: 8px 16px;
+  flex-shrink: 0;
+}
+.application.window-settings .reminder-center {
+  max-height: none;
+  overflow: visible;
+}
+
+.window-settings .settings-body,
+.window-editor .task-form,
+.window-quick-entry .quick-layout {
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
+}
+.application.window-settings .pref-block h3,
+.window-editor .edit-title {
+  color: var(--glass-ink);
+  font-weight: 600;
+}
+.application.window-editor .edit-title input {
+  font-weight: 500;
+}
+.application.window-settings .settings-tabs {
+  background: var(--field);
+  border-bottom: 1px solid var(--shine);
+}
+.window-quick-entry .quick-actions {
+  padding-top: 10px;
+  border-top: 1px solid var(--shine);
+}
+.window-settings .update-panel {
+  background: var(--field);
+  border-color: var(--tool-edge);
+}
+.window-settings .settings-page .backup-list article {
+  border-color: var(--border);
+}
+.window-settings .pref-preview {
+  box-shadow: var(--glass-rim);
+}
+.application.window-food .wheel-stage {
+  background: var(--glass-light), var(--tool-card);
+  box-shadow:
+    var(--glass-rim),
+    0 12px 24px -8px #123c5b42;
+}
+.application.window-food .wheel-panel {
+  padding-inline: 18px;
+  border-radius: 16px;
+  background: var(--tool-card);
+  box-shadow: var(--tool-shadow);
+}

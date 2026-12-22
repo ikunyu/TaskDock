@@ -41,6 +41,7 @@ pub async fn set_widget_layout(
     app: AppHandle,
     window: WebviewWindow,
     expanded: bool,
+    text_only: Option<bool>,
     width: f64,
     height: f64,
 ) -> Result<(), AppError> {
@@ -48,7 +49,7 @@ pub async fn set_widget_layout(
         return Err(AppError::forbidden());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        runtime::set_widget_layout(&app, expanded, width, height)
+        runtime::set_widget_layout(&app, expanded, width, height, text_only.unwrap_or(false))
     })
     .await
     .map_err(AppError::internal)?
@@ -68,12 +69,7 @@ pub fn widget_window_action(window: WebviewWindow, action: WidgetAction) -> Resu
         return Err(AppError::forbidden());
     }
     match action {
-        WidgetAction::Drag => {
-            window.start_dragging().map_err(AppError::internal)?;
-            #[cfg(windows)]
-            super::snap::after_drag(window);
-            Ok(())
-        }
+        WidgetAction::Drag => window.start_dragging().map_err(AppError::internal),
         WidgetAction::Resize => window
             .as_ref()
             .window()

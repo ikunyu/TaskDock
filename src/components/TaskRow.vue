@@ -42,7 +42,18 @@ const inlineStamp = computed(() => {
   ]
     .filter(Boolean)
     .join('；');
-  return { date, label: `${date.slice(5).replace('-', '.')}${time}`, title };
+  // Use calendar days, independent of daylight saving and local UTC offsets.
+  const days = (Date.parse(date) - Date.parse(props.today)) / 86400000;
+  const day =
+    days === 0
+      ? ''
+      : days === 1
+        ? '明天'
+        : days > 1 && days < 7
+          ? new Date(date + 'T12:00:00').toLocaleDateString('zh-CN', { weekday: 'short' })
+          : date.slice(5).replace('-', '.');
+  const label = (day + time).trim();
+  return label ? { date, label, title, timed: !!time } : null;
 });
 </script>
 <template>
@@ -66,6 +77,7 @@ const inlineStamp = computed(() => {
         <time
           v-if="inlineStamp"
           class="task-inline-time"
+          :class="{ 'has-clock': inlineStamp.timed }"
           :datetime="inlineStamp.date"
           :title="inlineStamp.title"
           >{{ inlineStamp.label }}</time

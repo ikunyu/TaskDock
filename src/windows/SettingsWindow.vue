@@ -26,7 +26,6 @@ async function close() {
   padding: 0;
 }
 .settings-frame :deep(.dialog-bare-panel) {
-  clip-path: inset(0 16px 0 0);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -38,9 +37,8 @@ async function close() {
   border-radius: 0;
   background: var(--surface);
   box-shadow: none;
-  overflow-y: auto;
+  overflow: hidden;
   box-sizing: border-box;
-  padding: 20px 22px 0;
 }
 .settings-frame :deep(.dialog-bare-panel::-webkit-scrollbar) {
   width: 0;

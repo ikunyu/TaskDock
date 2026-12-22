@@ -1,17 +1,28 @@
-use super::runtime::DesktopRuntime;
-use crate::{error::AppError, service::LocalService};
-use std::sync::Arc;
-use tauri::{Manager, PhysicalPosition, WebviewWindow};
+use tauri::WebviewWindow;
 
-fn axis(pos: i32, old: i32, new: i32, start: i32, span: i32, gap: i32, tolerance: i32) -> i32 {
+// During a resize, preserve only the edge the window was aligned to before
+// its size changed. A Shift-drop merely near an edge must remain free.
+fn axis(
+    pos: i32,
+    old: i32,
+    new: i32,
+    start: i32,
+    span: i32,
+    gap: i32,
+    prior_gap: i32,
+    tolerance: i32,
+) -> i32 {
     let space = (span - new).max(0);
     let inset = gap.min(space / 2);
     let left = pos - start;
     let right = span - left - old;
-    if left.abs() <= tolerance && left.abs() <= right.abs() {
-        start + inset
-    } else if right.abs() <= tolerance {
-        start + space - inset
+    let near = left.min(right);
+    if (near - prior_gap).abs() <= tolerance {
+        if left <= right {
+            start + inset
+        } else {
+            start + space - inset
+        }
     } else {
         pos.clamp(start, start + space)
     }
@@ -21,6 +32,7 @@ pub fn target(
     w: &WebviewWindow,
     gap_dip: Option<u8>,
     size: Option<(f64, f64)>,
+    previous_gap: Option<u8>,
 ) -> tauri::Result<Option<(i32, i32)>> {
     let Some(gap_dip) = gap_dip else {
         return Ok(None);
@@ -34,10 +46,11 @@ pub fn target(
     let p = w.outer_position()?;
     let old = w.outer_size()?;
     let gap = px(gap_dip.into());
-    let tolerance = if size.is_some() {
-        gap + px(2.0)
+    let prior = previous_gap.map_or(gap, |old| px(old.into()));
+    let tolerance = if size.is_none() && previous_gap.is_none() {
+        px(16.0)
     } else {
-        px(12.0).max(gap)
+        px(2.0)
     };
     let (width, height) = size
         .map(|(x, y)| (px(x), px(y)))
@@ -50,6 +63,7 @@ pub fn target(
             a.position.x,
             a.size.width as i32,
             gap,
+            prior,
             tolerance,
         ),
         axis(
@@ -59,51 +73,92 @@ pub fn target(
             a.position.y,
             a.size.height as i32,
             gap,
+            prior,
             tolerance,
         ),
     )))
 }
 
 #[cfg(windows)]
-pub fn after_drag(w: WebviewWindow) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_SHIFT};
-    std::thread::spawn(move || {
-        // Only sample drag modifiers during a native move. Never install input hooks.
-        let down = |key: u16| unsafe { GetAsyncKeyState(key as i32) < 0 };
-        for _ in 0..1500 {
-            std::thread::sleep(std::time::Duration::from_millis(40));
-            if down(VK_LBUTTON) {
-                continue;
-            }
-            if down(VK_SHIFT) {
-                return;
-            }
-            if let Err(e) = finish(&w) {
-                log::warn!("widget snap failed: {}", e.message)
-            }
-            return;
+pub fn configure(w: &WebviewWindow, gap: Option<u8>) -> tauri::Result<()> {
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    super::native::on_window_thread(w, move |target| {
+        let hwnd = target.hwnd()?.0;
+        // Same ID updates the existing handler. The payload is an integer,
+        // never a pointer into the application or the settings store.
+        let payload = gap.map_or(0, |g| g as usize + 1);
+        if unsafe { SetWindowSubclass(hwnd as _, Some(moving), 0x5444, payload) } == 0 {
+            return Err(std::io::Error::other("cannot attach widget snap handler").into());
         }
-    });
+        Ok(())
+    })
 }
+
 #[cfg(windows)]
-fn finish(w: &WebviewWindow) -> Result<(), AppError> {
-    let rt = w.state::<DesktopRuntime>();
-    let _gate = rt.gate.lock().map_err(AppError::internal)?;
-    let prefs = w
-        .state::<Arc<LocalService>>()
-        .settings()
-        .map_err(AppError::service)?;
-    if let Some((x, y)) = target(
-        w,
-        prefs.desktop.snap_edges.then_some(prefs.desktop.snap_gap),
-        None,
-    )
-    .map_err(AppError::internal)?
-    {
-        w.set_position(PhysicalPosition::new(x, y))
-            .map_err(AppError::internal)?;
+unsafe extern "system" fn moving(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wp: usize,
+    lp: isize,
+    id: usize,
+    payload: usize,
+) -> isize {
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
+            Shell::{DefSubclassProc, RemoveWindowSubclass},
+            WindowsAndMessaging::{GetCursorPos, WM_MOVING, WM_NCDESTROY},
+        },
+    };
+    if msg == WM_NCDESTROY {
+        RemoveWindowSubclass(hwnd, Some(moving), id);
     }
-    Ok(())
+    if msg != WM_MOVING || payload == 0 || lp == 0 || GetKeyState(VK_SHIFT as i32) < 0 {
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    let mut cursor = POINT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetCursorPos(&mut cursor) == 0
+        || GetMonitorInfoW(
+            MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        ) == 0
+    {
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let px = |dip: u32| ((dip * dpi + 48) / 96) as i32;
+    let gap = px((payload - 1) as u32);
+    let work = info.rcWork;
+    // WM_MOVING owns a writable proposed outer rectangle. Adjust it in place
+    // within this message; calling set_position here would re-enter the move.
+    let r = &mut *(lp as *mut RECT);
+    let width = r.right - r.left;
+    let height = r.bottom - r.top;
+    let align = |pos: i32, len: i32, lo: i32, hi: i32| {
+        let room = (hi - lo - len).max(0);
+        let inset = gap.min(room / 2);
+        let left = pos - lo;
+        let right = room - left;
+        if left.min(right) > inset + px(16) {
+            pos
+        } else if left <= right {
+            lo + inset
+        } else {
+            lo + room - inset
+        }
+    };
+    r.left = align(r.left, width, work.left, work.right);
+    r.top = align(r.top, height, work.top, work.bottom);
+    r.right = r.left + width;
+    r.bottom = r.top + height;
+    1
 }
 
 pub fn compact_origin(
@@ -134,7 +189,8 @@ pub fn compact_origin(
             a.position.x,
             a.size.width as i32,
             gap,
-            gap + px(2.),
+            gap,
+            px(2.),
         ),
         axis(
             p.y,
@@ -143,7 +199,8 @@ pub fn compact_origin(
             a.position.y,
             a.size.height as i32,
             gap,
-            gap + px(2.),
+            gap,
+            px(2.),
         ),
     )
 }

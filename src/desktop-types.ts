@@ -1,3 +1,5 @@
+export const frostedOpacityLimit = 55;
+
 export interface DesktopSettings {
   textOpacity: number;
   snapEdges: boolean;

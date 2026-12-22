@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch, ref } from 'vue';
+import { computed, onMounted, onUnmounted, watch, ref } from 'vue';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAppStore } from './stores/app';
 import { nativeMode, windowLabel } from './services/bridge';
 import WidgetWindow from './windows/WidgetWindow.vue';
@@ -23,6 +24,12 @@ watch(
   { immediate: true },
 );
 const label = windowLabel();
+const toolWindow = nativeMode && label !== 'widget' ? getCurrentWindow() : null;
+// Even with a low widget opacity, forms must remain readable over wallpaper.
+const toolOpacity = computed(() => {
+  const { frosted, widgetOpacity } = store.desktop;
+  return (frosted ? 70 + Math.min(widgetOpacity, 55) * 0.2 : 80 + widgetOpacity * 0.2) + '%';
+});
 document.documentElement.dataset.window = label;
 const restoredEpoch = ref(0),
   restoreNote = ref('');
@@ -77,8 +84,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="application" :class="`window-${label}`">
+  <div class="application" :class="`window-${label}`" :style="{ '--tool-opacity': toolOpacity }">
     <div v-if="!nativeMode" class="preview-banner">浏览器预览 · 设置仅保存在内存中</div>
+    <div v-if="toolWindow" class="tool-caption">
+      <span @mousedown.left="toolWindow.startDragging()">TaskDock</span>
+      <button type="button" aria-label="最小化" title="最小化" @click="toolWindow.minimize()">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12" /></svg>
+      </button>
+      <button type="button" aria-label="关闭" title="关闭" @click="toolWindow.close()">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
+      </button>
+    </div>
     <div v-if="store.error" class="error-banner" role="alert">
       <span
         >{{ store.error.message }} <small>{{ store.error.code }}</small></span

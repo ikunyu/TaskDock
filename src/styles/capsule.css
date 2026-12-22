@@ -1,3 +1,4 @@
+@import './glass.css';
 body {
   margin: 0;
   background: transparent;
@@ -9,9 +10,10 @@ main {
     'Microsoft YaHei',
     sans-serif;
   color-scheme: light dark;
-  color: light-dark(#151921, #f4f5fc);
-  background: light-dark(#f6f8ff, #1e222d);
-  border: 1px solid #80899752;
+  color: var(--glass-ink);
+  background: var(--glass-light), color-mix(in srgb, var(--glass) 92%, transparent);
+  border: 1px solid var(--shine);
+  box-shadow: var(--glass-rim);
   border-radius: 23px;
   overflow: hidden;
   animation: enter 0.18s ease-out;
@@ -36,7 +38,7 @@ header span {
   width: 8px;
   height: 8px;
   margin-left: 7px;
-  background: #478cff;
+  background: var(--glass-accent);
   border-radius: 50%;
 }
 button {
@@ -50,10 +52,10 @@ button {
 }
 button:hover,
 footer button {
-  background: #8496bd24;
+  background: var(--field);
 }
 footer button:hover {
-  background: #478cff;
+  background: #007681;
   color: white;
 }
 #task {
