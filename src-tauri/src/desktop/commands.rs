@@ -3,11 +3,13 @@ use crate::{db::SettingsSnapshot, error::AppError};
 use tauri::{AppHandle, WebviewWindow};
 
 #[tauri::command]
-pub async fn widget_background_brightness(window: WebviewWindow) -> Result<Option<u8>, AppError> {
+pub async fn widget_background_brightness(
+    window: WebviewWindow,
+) -> Result<Option<super::native::Brightness>, AppError> {
     if window.label() != "widget" {
         return Err(AppError::forbidden());
     }
-    tauri::async_runtime::spawn_blocking(move || super::native::background_brightness(&window))
+    tauri::async_runtime::spawn_blocking(move || runtime::background_brightness(&window))
         .await
         .map_err(AppError::internal)
 }

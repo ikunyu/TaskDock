@@ -68,6 +68,7 @@ pub fn run() {
                 legacy_directory,
             )));
             app.manage(desktop::DesktopRuntime::default());
+            app.manage(traffic::Monitor::new(paths.data.join("clash-traffic.json")));
             desktop::lock_control::initialize(app.handle());
     app.manage(commands::OpenEditor::default());
             app.manage(updates::UpdateRuntime::default());
@@ -136,6 +137,9 @@ pub fn run() {
         .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<traffic::Monitor>().stop();
+            }
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
                 if let Some(rt) = app.try_state::<desktop::DesktopRuntime>() {
                     if !rt.quitting.load(Ordering::SeqCst) {

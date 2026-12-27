@@ -242,6 +242,11 @@
   box-shadow: none;
   color: var(--text);
 }
+.text-only :is(.widget-header, .widget-header-controls) {
+  color-scheme: light;
+  color: var(--text);
+}
+.text-only :is(.widget-header, .widget-header-controls)[data-ink='light'],
 :root .window-widget .widget-layout.widget-shell.text-only[data-ink='light'],
 .window-settings .sample-widget.plain[data-ink='light'] {
   color-scheme: dark;

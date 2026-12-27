@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { nativeMode, windowLabel } from './bridge';
+import { InkFilter } from '../domain/widget-ink';
 
 // Presentation only. Keep the user's card opacity and native blur preference
 // intact when switching styles, including across the two WebView windows.
@@ -11,17 +12,24 @@ type InkMode = 'auto' | 'light' | 'dark';
 export function useWidgetPresentation() {
   const textOnly = ref(false);
   const inkMode = ref<InkMode>('auto');
-  const automaticLight = ref(false);
-  const lightInk = computed(() =>
-    inkMode.value === 'auto' ? automaticLight.value : inkMode.value === 'light',
-  );
+  const autoDate = ref(false),
+    autoControls = ref(false),
+    autoList = ref(false);
+  const inkFor = (zone: typeof autoList) =>
+    computed(() => (inkMode.value === 'auto' ? zone.value : inkMode.value === 'light'));
+  const dateLightInk = inkFor(autoDate);
+  const controlsLightInk = inkFor(autoControls);
+  const lightInk = inkFor(autoList);
   function read() {
     try {
       textOnly.value = localStorage.getItem(key) === 'text';
       const saved = localStorage.getItem(inkKey);
       inkMode.value = saved === 'light' || saved === 'dark' ? saved : 'auto';
       if (saved === null)
-        automaticLight.value = localStorage.getItem('taskdock.widget.plainInk') === 'light';
+        autoDate.value =
+          autoControls.value =
+          autoList.value =
+            localStorage.getItem('taskdock.widget.plainInk') === 'light';
     } catch {
       // Storage can be unavailable in an isolated preview.
     }
@@ -53,16 +61,31 @@ export function useWidgetPresentation() {
       [textOnly, inkMode],
       ([plain, mode], _, onCleanup) => {
         if (!plain || mode !== 'auto') return;
+        const zones = [autoDate, autoControls, autoList].map((ink) => ({
+          ink,
+          filter: new InkFilter(),
+        }));
         let stopped = false;
         let sampling = false;
-        let fastUntil = performance.now() + 350;
+        let lastStart = -Infinity;
+        let settleUntil = 0;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let unlisten: (() => void) | undefined;
         function refresh() {
-          fastUntil = performance.now() + 350;
-          if (stopped || sampling) return;
+          if (stopped) return;
           clearTimeout(timer);
-          void sample();
+          const now = performance.now();
+          if (document.hidden) {
+            for (const { ink, filter } of zones) filter.update(ink.value, null, now);
+            return;
+          }
+          // Coalesce native foreground/move bursts. Recheck once after the
+          // window manager finishes composing the new background.
+          settleUntil = now + 170;
+          if (sampling) return;
+          const wait = lastStart + 120 - now;
+          if (wait <= 0) void sample();
+          else timer = setTimeout(sample, wait);
         }
         void listen('taskdock://background-changed', refresh)
           .then((off) => {
@@ -70,7 +93,7 @@ export function useWidgetPresentation() {
             else unlisten = off;
           })
           .catch(() => {
-            /* Timed samples still cover background changes. */
+            /* The idle check still covers foreground changes. */
           });
         document.addEventListener('visibilitychange', refresh);
         onCleanup(() => {
@@ -80,33 +103,36 @@ export function useWidgetPresentation() {
           document.removeEventListener('visibilitychange', refresh);
         });
         async function sample() {
+          if (document.hidden || stopped || sampling) return;
           sampling = true;
-          const start = performance.now();
-          let failed = false;
+          lastStart = performance.now();
+          let levels: (number | null)[] | null = null;
           try {
-            if (!document.hidden && !document.querySelector('.dialog-backdrop')) {
-              const brightness = await invoke<number | null>('widget_background_brightness');
-              if (!stopped && brightness !== null) {
-                // Hysteresis keeps mixed backgrounds from flipping on small changes.
-                if (brightness < 116) automaticLight.value = true;
-                else if (brightness > 139) automaticLight.value = false;
-              }
+            if (!document.querySelector('.dialog-backdrop')) {
+              levels = await invoke<(number | null)[] | null>('widget_background_brightness');
             }
           } catch {
-            // Retain the last readable color while the desktop is unavailable.
-            failed = true;
+            // Keep the previous colors while the desktop is unavailable.
           }
           sampling = false;
+          if (stopped || document.hidden) return;
           const now = performance.now();
-          const interval = failed ? 1500 : now < fastUntil ? 75 : 250;
-          if (!stopped) timer = setTimeout(sample, Math.max(32, interval - (now - start)));
+          let pending = false;
+          for (const [index, { ink, filter }] of zones.entries()) {
+            ink.value = filter.update(ink.value, levels?.[index] ?? null, now);
+            pending ||= filter.pending;
+          }
+          // Only a tentative change needs fast confirmation. The slow fallback
+          // catches in-place changes (e.g. a web page toggling its theme).
+          const delay = pending ? 75 : now < settleUntil ? 180 : 3000;
+          timer = setTimeout(sample, delay);
         }
-        void sample();
+        refresh();
       },
       { immediate: true },
     );
   }
   onMounted(() => window.addEventListener('storage', sync));
   onUnmounted(() => window.removeEventListener('storage', sync));
-  return { textOnly, toggleMode, lightInk, inkMode, setInk };
+  return { textOnly, toggleMode, lightInk, dateLightInk, controlsLightInk, inkMode, setInk };
 }

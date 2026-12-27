@@ -1,46 +1,117 @@
+// Per-zone pairs in the transparent padding. No text pixels, screenshots,
+// or per-task measurements. Order is date/title, controls, content.
 #[cfg(windows)]
-pub fn background_brightness(window: &tauri::WebviewWindow) -> Option<u8> {
+fn sample_offsets(
+    width: i32,
+    height: i32,
+    dpi: u32,
+    expanded: bool,
+) -> Option<[[(i32, i32); 2]; 3]> {
+    if width < 12 || height < 10 {
+        return None;
+    }
+    let px = |dip: i32| (dip * dpi.max(96) as i32 + 48) / 96;
+    let header_y = px(if expanded { 32 } else { 15 }).min(height / 2);
+    let title_x = px(if expanded { 58 } else { 20 }).min(width / 3);
+    let controls_x = width - 1 - px(if expanded { 72 } else { 36 }).min(width / 3);
+    let list_top = px(if expanded { 64 } else { 28 }).min(height - 4);
+    let list_y = list_top + (height - list_top) / 2;
+    Some([
+        [(2, header_y), (title_x, 1)],
+        [(width - 3, header_y), (controls_x, 1)],
+        [(2, list_y), (width - 3, list_y)],
+    ])
+}
+
+#[cfg(windows)]
+fn zone_level(pair: [Option<u8>; 2]) -> Option<u8> {
+    match pair {
+        // A split between black and white lands in the filter's neutral band.
+        [Some(a), Some(b)] => Some(u8::midpoint(a, b)),
+        [a, b] => a.or(b),
+    }
+}
+
+pub(super) type Brightness = [Option<u8>; 3];
+
+#[cfg(windows)]
+pub fn background_brightness(window: &tauri::WebviewWindow, expanded: bool) -> Option<Brightness> {
     use windows_sys::Win32::{
-        Foundation::RECT,
-        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
-        UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindowVisible},
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            WindowsAndMessaging::{GetClientRect, IsIconic, IsWindowVisible},
+        },
     };
     let hwnd = window.hwnd().ok()?.0 as _;
     let mut rect = RECT::default();
-    let mut values = [0u8; 9];
-    let mut count = 0;
-    // Sample the composited desktop, never the WebView's transparent buffer.
-    // Only a median leaves this function. The caller cannot specify coordinates.
+    let mut origin = POINT::default();
+    // All regions share one desktop DC and one IPC reply. Coordinates are
+    // bounded by the native client area, including at non-default DPI.
     unsafe {
-        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut rect) == 0 {
+        if IsWindowVisible(hwnd) == 0
+            || IsIconic(hwnd) != 0
+            || GetClientRect(hwnd, &mut rect) == 0
+            || ClientToScreen(hwnd, &mut origin) == 0
+        {
             return None;
         }
+        let points = sample_offsets(rect.right, rect.bottom, GetDpiForWindow(hwnd), expanded)?;
         let dc = GetDC(std::ptr::null_mut());
         if dc.is_null() {
             return None;
         }
-        for row in [17, 49, 83] {
-            for col in [12, 51, 88] {
-                let x = rect.left + (rect.right - rect.left) * col / 100;
-                let y = rect.top + (rect.bottom - rect.top) * row / 100;
-                let rgb = GetPixel(dc, x, y);
-                if rgb != u32::MAX {
-                    let r = rgb & 255;
-                    let g = (rgb >> 8) & 255;
-                    let b = (rgb >> 16) & 255;
-                    values[count] = ((54 * r + 183 * g + 19 * b) >> 8) as u8;
-                    count += 1;
+        let levels = points.map(|pair| {
+            zone_level(pair.map(|(x, y)| {
+                let rgb = GetPixel(dc, origin.x + x, origin.y + y);
+                if rgb == u32::MAX {
+                    return None;
                 }
-            }
-        }
+                let r = rgb & 255;
+                let g = (rgb >> 8) & 255;
+                let b = (rgb >> 16) & 255;
+                Some(((54 * r + 183 * g + 19 * b) >> 8) as u8)
+            }))
+        });
         ReleaseDC(std::ptr::null_mut(), dc);
+        Some(levels)
     }
-    values[..count].sort_unstable();
-    (count >= 3).then(|| values[count / 2])
+}
+
+#[cfg(all(test, windows))]
+mod contrast_tests {
+    use super::*;
+    #[test]
+    fn six_gutter_samples_cover_the_three_regions_at_any_size() {
+        assert!(sample_offsets(0, 0, 96, true).is_none());
+        for (w, h, dpi, expanded) in [
+            (120, 44, 96, false),
+            (720, 200, 144, false),
+            (288, 122, 96, true),
+            (576, 1500, 192, true),
+        ] {
+            let zones = sample_offsets(w, h, dpi, expanded).unwrap();
+            for (x, y) in zones.into_iter().flatten() {
+                assert!((0..w).contains(&x) && (0..h).contains(&y));
+                assert!(x < 6 || x >= w - 6 || y < 3 || y >= h - 3);
+            }
+            assert!(zones[0].iter().all(|&(x, _)| x < w / 2));
+            assert!(zones[1].iter().all(|&(x, _)| x > w / 2));
+            assert!(zones[2].iter().all(|&(_, y)| y > zones[0][0].1));
+        }
+    }
+    #[test]
+    fn split_regions_are_neutral_and_missing_pixels_only_affect_their_region() {
+        assert_eq!(zone_level([Some(0), Some(255)]), Some(127));
+        assert_eq!(zone_level([Some(255), Some(255)]), Some(255));
+        assert_eq!(zone_level([None, Some(32)]), Some(32));
+        assert_eq!(zone_level([None, None]), None);
+    }
 }
 
 #[cfg(not(windows))]
-pub fn background_brightness(_: &tauri::WebviewWindow) -> Option<u8> {
+pub fn background_brightness(_: &tauri::WebviewWindow, _: bool) -> Option<Brightness> {
     None
 }
 
@@ -282,27 +353,26 @@ pub fn cloak(window: &tauri::WebviewWindow, hidden: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Showing a cloaked HWND must not activate it and end fullscreen detection.
+/// Show through Tao even when activation is suppressed. SWP_SHOWWINDOW alone
+/// leaves Tao's visibility flag unset, so the next style change (including
+/// lock/unlock) issues SW_HIDE and loses the unlock target.
 pub fn show_widget(window: &tauri::WebviewWindow, suppressed: bool) -> tauri::Result<()> {
     #[cfg(windows)]
     if suppressed {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-            SWP_SHOWWINDOW,
-        };
         return on_window_thread(window, |target| {
-            let hwnd = target.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
-            let flags = SWP_NOACTIVATE
-                | SWP_NOMOVE
-                | SWP_NOSIZE
-                | SWP_NOZORDER
-                | SWP_NOOWNERZORDER
-                | SWP_SHOWWINDOW;
-            // SAFETY: only show our own HWND, without changing focus or stacking.
-            if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags) } == 0 {
-                return Err(std::io::Error::last_os_error().into());
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                GetWindowLongW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+            };
+            let hwnd = target.hwnd()?.0 as _;
+            // Locked widgets and reminder capsules must remain non-activating.
+            let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+            if style & WS_EX_NOACTIVATE != 0 || target.is_visible()? {
+                return target.show();
             }
-            Ok(())
+            target.set_focusable(false)?;
+            let shown = target.show();
+            let restored = target.set_focusable(true);
+            shown.and(restored)
         });
     }
     #[cfg(not(windows))]

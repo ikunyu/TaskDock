@@ -1,6 +1,7 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useWidgetPresentation } from '../services/widget-presentation';
+import { useWidgetTraffic } from '../services/widget-traffic';
 import AppIcon from '../components/AppIcon.vue';
 import AppButton from '../components/AppButton.vue';
 import TrafficPanel from '../components/TrafficPanel.vue';
@@ -18,12 +19,13 @@ const updates = useUpdatesStore();
 const hasUpdate = computed(() => !!updates.state.availableBuild);
 const pendingReminders = computed(() => store.reminders.some((r) => r.state === 'notified'));
 const expanded = ref(true);
-const trafficEnabled = ref(localStorage.getItem('widget.clash') === 'on');
-watch(trafficEnabled, (value) => {
-  localStorage.setItem('widget.clash', value ? 'on' : 'off');
-  scheduleLayout();
-});
-const { textOnly, toggleMode, lightInk } = useWidgetPresentation();
+const {
+  visible: trafficVisible,
+  enabled: trafficEnabled,
+  busy: trafficBusy,
+  setMode: setTraffic,
+} = useWidgetTraffic(app.fail);
+const { textOnly, toggleMode, lightInk, dateLightInk, controlsLightInk } = useWidgetPresentation();
 function toggleExpanded() {
   closeMenu();
   expanded.value = !expanded.value;
@@ -171,7 +173,7 @@ async function syncLayout() {
       number(topStyle.columnGap) * 2;
     const gutter = panel.offsetWidth - panel.clientWidth;
     lastWidth = Math.max(
-      trafficEnabled.value ? 204 : 120,
+      trafficVisible.value ? 204 : 120,
       Math.ceil(
         number(css.paddingLeft) +
           number(css.paddingRight) +
@@ -293,7 +295,7 @@ async function syncLayout() {
 }
 // A deliberate toggle can return to the previous height in under two seconds.
 // Only suppress that pattern when it was caused by a native resize.
-watch([expanded, textOnly, menuOpen, futureOpen, view, hasUpdate, pendingReminders], () => {
+watch([expanded, textOnly, menuOpen, futureOpen, view, hasUpdate, pendingReminders, trafficVisible], () => {
   previousHeight = previousWidth = -1;
   scheduleLayout();
 });
@@ -414,7 +416,12 @@ function resize(event: MouseEvent) {
     @keydown.esc="closeMenu"
   >
     <section class="widget-card">
-      <header ref="header" class="widget-header" @mousedown="drag">
+      <header
+        ref="header"
+        class="widget-header"
+        :data-ink="textOnly && dateLightInk ? 'light' : undefined"
+        @mousedown="drag"
+      >
         <div v-if="expanded" class="calendar-date">
           <span class="day-number">{{ date.getDate() }}</span>
           <span
@@ -424,7 +431,10 @@ function resize(event: MouseEvent) {
           >
         </div>
         <span v-else class="mini-brand">{{ tabs.find((tab) => tab.id === view)?.title }}</span>
-        <div class="widget-header-controls">
+        <div
+          class="widget-header-controls"
+          :data-ink="textOnly && controlsLightInk ? 'light' : undefined"
+        >
           <button
             v-if="expanded"
             class="more-trigger add-trigger"
@@ -491,8 +501,21 @@ function resize(event: MouseEvent) {
         >
           {{ tab.title }}
         </button>
-        <button :aria-pressed="trafficEnabled" @click="trafficEnabled = !trafficEnabled">
-          Clash 流量
+        <button
+          :aria-pressed="trafficVisible"
+          :disabled="trafficBusy"
+          :title="trafficEnabled ? '隐藏面板后继续统计代理流量' : '开启 Clash 代理流量监测'"
+          @click="setTraffic(trafficVisible ? 'hidden' : 'on')"
+        >
+          {{ trafficVisible ? '隐藏流量' : trafficEnabled ? '显示流量' : 'Clash 流量' }}
+        </button>
+        <button
+          v-if="trafficEnabled"
+          :disabled="trafficBusy"
+          title="停止后台监测，保留本期累计"
+          @click="setTraffic('off')"
+        >
+          停止监测
         </button>
         <button @click="openFood">吃什么</button>
         <button @click="openSettings()">设置</button>
@@ -514,7 +537,7 @@ function resize(event: MouseEvent) {
         tabindex="0"
       >
         <div ref="content" class="widget-content">
-          <TrafficPanel v-if="trafficEnabled" :expanded="expanded" @layout="scheduleLayout" />
+          <TrafficPanel v-if="trafficVisible" :expanded="expanded" @layout="scheduleLayout" />
           <p v-if="!store.ready" class="muted small">正在读取任务…</p>
           <template v-else-if="view === 'tasks'">
             <section v-if="todayTasks.length" class="widget-group" aria-label="今日">

@@ -27,7 +27,7 @@ impl Paths {
     }
 }
 
-fn ordinary(path: &Path) -> Result<fs::Metadata, ServiceError> {
+pub(crate) fn ordinary(path: &Path) -> Result<fs::Metadata, ServiceError> {
     let metadata = fs::symlink_metadata(path)?;
     #[cfg(windows)]
     let reparse = {

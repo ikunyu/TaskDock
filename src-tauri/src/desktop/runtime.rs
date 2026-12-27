@@ -205,6 +205,16 @@ pub fn set_widget_layout(
 fn internal(e: impl std::fmt::Display) -> AppError {
     AppError::internal(e)
 }
+pub(super) fn background_brightness(window: &tauri::WebviewWindow) -> Option<native::Brightness> {
+    let rt = window.state::<DesktopRuntime>();
+    if rt.fullscreen.load(Ordering::Relaxed) {
+        return None;
+    }
+    // The next resize event will request a fresh sample if layout is busy.
+    let expanded = rt.widget_layout.try_lock().ok()?.expanded;
+    native::background_brightness(window, expanded)
+}
+
 pub fn fullscreen_active(app: &AppHandle) -> bool {
     app.state::<DesktopRuntime>()
         .fullscreen
@@ -984,6 +994,7 @@ pub(crate) fn prepare_update(app: &AppHandle) -> Result<(), AppError> {
         return Err(internal("application already quitting"));
     }
     capture(app)?;
+    app.state::<crate::traffic::Monitor>().flush();
     service(app).shutdown().map_err(AppError::service)
 }
 pub fn shutdown(app: &AppHandle) {
@@ -1004,6 +1015,7 @@ pub fn shutdown(app: &AppHandle) {
         if let Err(e) = app.global_shortcut().unregister_all() {
             log::warn!("shortcut shutdown: {e}");
         }
+        app.state::<crate::traffic::Monitor>().stop();
         if let Err(e) = service(&app).shutdown() {
             log::warn!("database shutdown: {e}");
         }

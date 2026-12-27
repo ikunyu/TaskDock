@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "widget",
+        "focus": false,
         "create": false,
         "skipTaskbar": true,
         "title": "TaskDock · 悬浮任务",
