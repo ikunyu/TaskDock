@@ -19,6 +19,8 @@ fn main() {
             "data_status",
             "save_backup_settings",
             "backup_now",
+            "inspect_recurrences",
+            "repair_recurrences",
             "restore_backup",
             "search_tasks",
             "calendar_month",

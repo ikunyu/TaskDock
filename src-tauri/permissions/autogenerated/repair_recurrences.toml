@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repair-recurrences"
+description = "Enables the repair_recurrences command without any pre-configured scope."
+commands.allow = ["repair_recurrences"]
+
+[[permission]]
+identifier = "deny-repair-recurrences"
+description = "Denies the repair_recurrences command without any pre-configured scope."
+commands.deny = ["repair_recurrences"]

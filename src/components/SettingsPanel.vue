@@ -19,7 +19,7 @@ const groups = [
   { id: 'behavior', label: '窗口与快捷键' },
   { id: 'reminders', label: '提醒' },
   { id: 'data', label: '数据管理' },
-  { id: 'check', label: '自检' },
+  { id: 'check', label: '自检与修复' },
   { id: 'status', label: '关于' },
 ] as const;
 const tab = ref<(typeof groups)[number]['id']>('desktop');
@@ -423,7 +423,7 @@ onUnmounted(() => {
           aria-labelledby="settings-tab-check"
           class="settings-page"
         >
-          <SelfCheck :disabled="dataBusy || app.busy" />
+          <SelfCheck @busy="dataBusy = $event" :disabled="dataBusy || app.busy" />
         </section>
         <section
           v-show="tab === 'status'"

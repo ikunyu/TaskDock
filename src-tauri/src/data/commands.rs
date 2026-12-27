@@ -14,7 +14,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-fn authorize(w: &WebviewWindow) -> Result<(), AppError> {
+pub(super) fn authorize(w: &WebviewWindow) -> Result<(), AppError> {
     // Data tools are part of the settings window; the old management window is
     // kept for development and still allowed.
     if w.label() == "settings" {
@@ -37,7 +37,7 @@ fn data_error(e: ServiceError) -> AppError {
         }
     }
 }
-async fn run<T: Send + 'static>(
+pub(super) async fn run<T: Send + 'static>(
     s: &Arc<LocalService>,
     f: impl FnOnce(&LocalService) -> Result<T, ServiceError> + Send + 'static,
 ) -> Result<T, AppError> {

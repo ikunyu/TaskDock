@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { bridge, nativeMode } from '../services/bridge';
-import { taskBridge } from '../services/tasks';
+import { invoke } from '@tauri-apps/api/core';
+import { computed, shallowRef } from 'vue';
+import type { Inspection } from '../domain/repair';
+import RepairGroup from './RepairGroup.vue';
+const emit = defineEmits<{ busy: [boolean] }>();
+const view = shallowRef<Inspection>();
+const tasks = computed(() => new Map(view.value?.snapshot.tasks.map((t) => [t.id, t])));
+const success = ref('');
+function finished(file: string) {
+  success.value = '已修复。安全备份 ' + file + ' 可在「数据管理」恢复，恢复会替换全部数据。';
+  void run();
+}
 import { useAppStore } from '../stores/app';
 import { inspectTasks, type Finding } from '../domain/self-check';
 import AppButton from './AppButton.vue';
@@ -18,17 +29,20 @@ const output = ref<HTMLTextAreaElement>();
 async function run() {
   if (busy.value) return;
   busy.value = true;
+  view.value = undefined;
   notice.value = report.value = '';
   findings.value = [];
   checks.value = [];
   try {
     const [snapshot, desktop] = await Promise.allSettled([
-      taskBridge.snapshot(),
+      invoke<Inspection>('inspect_recurrences'),
       bridge.desktopStatus(),
     ]);
     const lines: string[] = [];
     if (snapshot.status === 'fulfilled') {
-      const result = inspectTasks(snapshot.value.tasks);
+      view.value = snapshot.value;
+      const result = inspectTasks(snapshot.value.snapshot.tasks);
+      lines.push('含未来待办和生效规则，共 ' + snapshot.value.groups.length + ' 组可核对。');
       findings.value = result.findings;
       lines.push(
         `任务读取正常 · 今日显示 ${result.count} 条待办`,
@@ -69,18 +83,37 @@ async function copyReport() {
 </script>
 <template>
   <div class="pref-block">
-    <h3>本机自检</h3>
+    <h3>自检与修复</h3>
     <p class="muted small">
-      检查今日同名待办、重复周期和桌面服务。仅在本机读取，不修改任务，不自动上传。
+      检查同名待办、未来副本、重复规则和桌面服务。自检只读取本机数据，确认修复前不会修改任务。
     </p>
-    <AppButton variant="primary" :disabled="disabled || busy || !nativeMode" @click="run">{{
-      busy ? '检查中…' : report ? '重新检查' : '开始自检'
-    }}</AppButton>
+    <AppButton
+      variant="primary"
+      :disabled="disabled || busy || !nativeMode"
+      @click="
+        success = '';
+        run();
+      "
+      >{{ busy ? '检查中…' : report ? '重新检查' : '开始自检' }}</AppButton
+    >
     <div v-if="checks.length" class="check-lines" role="status">
       <p v-for="line in checks" :key="line">{{ line }}</p>
     </div>
     <p v-if="notice" role="status" class="small">{{ notice }}</p>
   </div>
+  <p v-if="success" role="status" style="overflow-wrap: anywhere">{{ success }}</p>
+  <template v-if="view">
+    <RepairGroup
+      v-for="group in view.groups"
+      :key="view.epoch + '-' + view.snapshot.revision + group[0]!.key"
+      :view="view"
+      :group="group"
+      :tasks="tasks"
+      :disabled="disabled || busy"
+      @busy="emit('busy', $event)"
+      @done="finished"
+    />
+  </template>
   <div v-if="report" class="pref-block">
     <h3>脱敏报告</h3>
     <p class="muted small">

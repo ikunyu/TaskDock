@@ -399,7 +399,7 @@ fn supersede_pending(
     }
     Ok(())
 }
-fn retire_occurrence(
+pub(crate) fn retire_occurrence(
     tx: &Transaction<'_>,
     id: &str,
     release_key: bool,

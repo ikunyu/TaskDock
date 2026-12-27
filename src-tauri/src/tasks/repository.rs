@@ -199,7 +199,7 @@ fn read_categories(connection: &Connection) -> Result<Vec<Category>, ServiceErro
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn snapshot(connection: &Connection) -> Result<TaskSnapshot, ServiceError> {
+pub(crate) fn snapshot(connection: &Connection) -> Result<TaskSnapshot, ServiceError> {
     Ok(TaskSnapshot {
         revision: connection.query_row(
             "SELECT revision FROM task_state WHERE id=1",
