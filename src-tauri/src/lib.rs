@@ -90,6 +90,8 @@ pub fn run() {
             data::data_status,
             data::save_backup_settings,
             data::backup_now,
+            data::inspect_recurrences,
+            data::repair_recurrences,
             data::restore_backup,
             data::search_tasks,
             data::calendar_month,

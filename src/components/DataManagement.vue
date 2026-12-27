@@ -110,7 +110,7 @@ onUnmounted(() => {
   <section class="data-management" aria-label="数据管理">
     <h3>数据管理</h3>
     <p class="muted small">
-      自动备份仅在应用运行时执行；手动及恢复前安全备份不会被自动保留策略清理。
+      自动备份仅在应用运行时执行；手动备份及修复、恢复前的安全备份不会被自动保留策略清理。
     </p>
     <p v-if="error" role="alert" class="form-error">{{ error }}</p>
     <p v-if="status" class="muted small data-location">数据目录：{{ status.dataDirectory }}</p>
@@ -169,7 +169,7 @@ onUnmounted(() => {
           <strong>{{ formatInstant(entry.createdAt) }}</strong
           ><small
             >{{
-              entry.kind === 'auto' ? '自动' : entry.kind === 'safety' ? '恢复前安全备份' : '手动'
+              entry.kind === 'auto' ? '自动' : entry.kind === 'safety' ? '安全备份' : '手动'
             }}
             · Schema {{ entry.schemaVersion }} · {{ Math.ceil(entry.bytes / 1024) }} KB</small
           ><small class="backup-filename">{{ entry.filename }}</small>

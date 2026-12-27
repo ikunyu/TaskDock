@@ -1,4 +1,4 @@
-mod calendar;
+pub(crate) mod calendar;
 mod commands;
 mod model;
 mod periodic;

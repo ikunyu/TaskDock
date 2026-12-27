@@ -35,7 +35,7 @@ export function inspectTasks(tasks: Task[], now = Date.now()) {
     findings.push({
       localTitle: group[0]!.title,
       summary: `同一系列有 ${group.length} 期待办，最早距今 ${days} 天，今日显示 ${group.filter((t) => shown.has(t.id)).length} 条`,
-      advice: '先保留当前一期。稍后重新自检，若仍有多期，请复制报告排查。',
+      advice: '展开上方同名分组，核对当前一期和多余的待办。',
     });
   }
   for (const [name, group] of byName) {

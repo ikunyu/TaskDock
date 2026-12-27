@@ -3,6 +3,8 @@ mod commands;
 mod export;
 mod model;
 mod query;
+mod repair;
+pub use repair::*;
 mod restore;
 mod runtime;
 pub use commands::*;
