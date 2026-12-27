@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed, shallowRef } from 'vue';
 import { bridge, nativeMode } from '../services/bridge';
 import { invoke } from '@tauri-apps/api/core';
-import { computed, shallowRef } from 'vue';
+
 import type { Inspection } from '../domain/repair';
 import RepairGroup from './RepairGroup.vue';
+import { useAppStore } from '../stores/app';
+import { inspectTasks, type Finding } from '../domain/self-check';
+import AppButton from './AppButton.vue';
+
 const emit = defineEmits<{ busy: [boolean] }>();
 const view = shallowRef<Inspection>();
 const tasks = computed(() => new Map(view.value?.snapshot.tasks.map((t) => [t.id, t])));
@@ -13,9 +17,6 @@ function finished(file: string) {
   success.value = '已修复。安全备份 ' + file + ' 可在「数据管理」恢复，恢复会替换全部数据。';
   void run();
 }
-import { useAppStore } from '../stores/app';
-import { inspectTasks, type Finding } from '../domain/self-check';
-import AppButton from './AppButton.vue';
 
 defineProps<{ disabled: boolean }>();
 const app = useAppStore();
@@ -48,8 +49,8 @@ async function run() {
         `任务读取正常 · 今日显示 ${result.count} 条待办`,
         `已开始且有待办的重复系列 ${result.series} 个 · 周期信息缺失 ${result.missing} 条`,
         result.findings.length
-          ? `发现 ${result.findings.length} 组需要核对的记录`
-          : '未发现同系列多期待办或今日同名待办',
+          ? `今日与历史待办另有 ${result.findings.length} 条检查提示`
+          : '已开始的周期和今日待办未发现重复显示问题',
       );
     } else lines.push('任务读取失败，无法检查重复任务。请重启应用后重试。');
     if (desktop.status === 'fulfilled') {

@@ -16,7 +16,7 @@ const emit = defineEmits<{ busy: [boolean]; done: [string] }>();
 const rows = computed(() =>
   [...props.group].sort(
     (a, b) =>
-      Number(b.active) - Number(a.active) ||
+      Number(b.continues) - Number(a.continues) ||
       Number(a.start > props.view.today) - Number(b.start > props.view.today) ||
       (a.start > props.view.today
         ? a.start.localeCompare(b.start)
@@ -65,7 +65,7 @@ const summary = computed(
     '保留第 ' +
     (index.value + 1) +
     ' 项' +
-    (keep.value.active ? '的重复规则' : '') +
+    (keep.value.continues ? '的重复规则' : '') +
     '。停用 ' +
     plan.value.expectedRules.length +
     ' 条规则，移除 ' +
@@ -108,7 +108,7 @@ async function save() {
           :disabled="disabled"
           @change="choose(i)"
         />保留第 {{ i + 1 }} 项 · {{ s.start }} · {{ ruleText(s) }}
-        {{ s.rule ? (s.active ? '（生效中）' : '（未启用）') : '' }}</label
+        {{ s.rule ? (s.continues ? '（生效中）' : '（无后续周期）') : '' }}</label
       >
       <p v-if="i !== index" class="muted">与保留项对比 · {{ compare(keep, s, tasks) }}</p>
       <p v-if="!s.pending.length">
@@ -120,22 +120,23 @@ async function save() {
           ><strong v-else-if="i === index && s.current === id">保留 · </strong>{{ label(id) }}
         </p>
       </div>
-      <label v-if="i !== index"
+      <p v-if="s.missingDate">周期日期缺失，请手动核对本项，已禁止清理。</p>
+      <label v-else-if="i !== index"
         ><input
           v-model="selected"
           type="checkbox"
           :value="s.key"
-          :disabled="disabled || (s.active && !keep.active)"
+          :disabled="disabled || (s.continues && !keep.continues)"
         />{{ s.active ? '停用此规则' : ''
         }}{{ s.pending.length ? ' 移除 ' + s.pending.length + ' 条待办' : ''
-        }}{{ s.active && !keep.active ? '（需保留另一条生效规则）' : '' }}</label
+        }}{{ s.continues && !keep.continues ? '（需保留另一条生效规则）' : '' }}</label
       >
-      <label v-else-if="(s.active || s.current) && s.pending.some((id) => id !== s.current)"
+      <label v-else-if="(s.continues || s.current) && s.pending.some((id) => id !== s.current)"
         ><input
           v-model="tidy"
           type="checkbox"
           :disabled="disabled"
-        />移除本项的旧期待办和提前生成的副本{{ s.active ? '，后续按期生成' : '' }}</label
+        />移除本项的旧期待办和提前生成的副本{{ s.continues ? '，后续按期生成' : '' }}</label
       >
     </section>
     <template v-if="affected.size || plan.expectedRules.length">

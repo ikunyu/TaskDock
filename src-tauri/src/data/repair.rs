@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     error::{AppError, ServiceError},
-    schedule::{repository::retire_occurrence, Recurrence},
+    schedule::{calendar, repository::retire_occurrence, Recurrence},
     service::LocalService,
     tasks::{repository::snapshot, MutationResult, TaskDraft, TaskSnapshot, TaskStatus},
 };
@@ -34,6 +34,8 @@ struct Source {
     start: String,
     rule: Option<Recurrence>,
     active: bool,
+    continues: bool,
+    missing_date: bool,
     pending: Vec<String>,
     // The only instance that may survive cleanup of this source.
     current: Option<String>,
@@ -58,12 +60,39 @@ fn name(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+// Splitting a series shortens end_date before the scheduler clears active.
+// Never let a finished rule stand in for one that can still generate tasks.
+fn has_next(
+    rule: &Recurrence,
+    start: &str,
+    today: &str,
+    exclusions: &str,
+) -> Result<bool, ServiceError> {
+    let Some(end) = rule.until.as_deref() else {
+        return Ok(true);
+    };
+    if end <= today || end <= start || rule.interval == 0 {
+        return Ok(false);
+    }
+    let excluded: BTreeSet<String> = serde_json::from_str(exclusions)?;
+    let start = calendar::date(start)?;
+    let end = calendar::date(end)?;
+    let mut day = start.max(calendar::date(today)?);
+    while day < end {
+        day = day.succ_opt().ok_or(ServiceError::InvalidSettings)?;
+        if calendar::matches(rule, start, day) && !excluded.contains(&day.to_string()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn inspect(c: &Connection, epoch: u64) -> Result<Inspection, ServiceError> {
     let snapshot = snapshot(c)?;
     let today = Local::now().date_naive().to_string();
     let mut sources = BTreeMap::new();
     let mut q = c.prepare(
-        "SELECT id,start_date,rule_json,template_json,active,end_date FROM recurrence_series",
+        "SELECT id,start_date,rule_json,template_json,active,end_date,exclusions_json FROM recurrence_series",
     )?;
     let mut rows = q.query([])?;
     while let Some(row) = rows.next()? {
@@ -71,15 +100,22 @@ fn inspect(c: &Connection, epoch: u64) -> Result<Inspection, ServiceError> {
         let key = format!("s:{sid}");
         let template: TaskDraft = serde_json::from_str(&row.get::<_, String>(3)?)?;
         let mut rule: Recurrence = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        rule.until = row.get(5)?;
+        if let Some(end) = row.get::<_, Option<String>>(5)? {
+            rule.until = Some(rule.until.map_or(end.clone(), |d| d.min(end)));
+        }
+        let start: String = row.get(1)?;
+        let active: bool = row.get(4)?;
+        let continues = active && has_next(&rule, &start, &today, &row.get::<_, String>(6)?)?;
         sources.insert(
             key.clone(),
             Source {
                 key,
                 title: template.title.clone(),
-                start: row.get(1)?,
+                start,
                 rule: Some(rule),
-                active: row.get(4)?,
+                active,
+                continues,
+                missing_date: false,
                 pending: vec![],
                 current: None,
                 template: Some(template),
@@ -100,6 +136,13 @@ fn inspect(c: &Connection, epoch: u64) -> Result<Inspection, ServiceError> {
             };
             if pending {
                 source.pending.push(t.id.clone());
+                if schedule
+                    .and_then(|s| s.occurrence_date.as_deref())
+                    .is_none_or(|day| calendar::date(day).is_err())
+                {
+                    source.missing_date = true;
+                    continue;
+                }
             }
             if let Some(day) = schedule.and_then(|s| s.occurrence_date.as_ref()) {
                 if pending && source.start > today && day == &source.start {
@@ -123,6 +166,8 @@ fn inspect(c: &Connection, epoch: u64) -> Result<Inspection, ServiceError> {
                     start,
                     rule: schedule.and_then(|s| s.config.recurrence.clone()),
                     active: false,
+                    continues: false,
+                    missing_date: false,
                     pending: vec![t.id.clone()],
                     current: Some(t.id.clone()),
                     template: None,
@@ -132,7 +177,7 @@ fn inspect(c: &Connection, epoch: u64) -> Result<Inspection, ServiceError> {
     }
     let mut names = BTreeMap::<String, Vec<Source>>::new();
     for (key, mut s) in sources {
-        if s.pending.is_empty() && !s.active {
+        if s.pending.is_empty() && !s.continues {
             continue;
         }
         if s.template.is_some() && s.start <= today {
@@ -190,8 +235,11 @@ fn plan(view: &Inspection, r: &Request, revision: i64) -> Result<Plan, ServiceEr
             .iter()
             .find(|s| &s.key == key)
             .ok_or(ServiceError::Conflict)?;
+        if source.missing_date {
+            return Err(ServiceError::Validation("周期日期缺失，请手动核对该系列。"));
+        }
         if source.active {
-            if !keeper.active {
+            if source.continues && !keeper.continues {
                 return Err(ServiceError::Validation(
                     "请选择保留一条仍在生效的重复规则。",
                 ));
@@ -201,7 +249,7 @@ fn plan(view: &Inspection, r: &Request, revision: i64) -> Result<Plan, ServiceEr
         plan.tasks.extend(source.pending.iter().cloned());
     }
     if r.tidy {
-        if !keeper.active && keeper.current.is_none() {
+        if keeper.missing_date || (!keeper.continues && keeper.current.is_none()) {
             return Err(ServiceError::Conflict);
         }
         for id in &keeper.pending {
@@ -253,21 +301,29 @@ fn repair(s: &LocalService, r: Request) -> Result<(MutationResult, String), Serv
         }
         let dir=backup::directory(&s.path)?;
         let entry=backup::create(db,&s.path,&dir,"safety")?;
-        backup::select(&dir,&entry.id)?;
+        let (_,path)=backup::select(&dir,&entry.id)?;
+        crate::schedule::validate_restored(&backup::readonly(&path)?)?;
         let result=db.mutate_tasks(|tx,_|{
             // mutate_tasks has already advanced the revision inside this transaction.
             let view=inspect(tx,epoch)?;
             let plan=plan(&view,&r,r.revision.checked_add(1).ok_or(ServiceError::Conflict)?)?;
             for key in &plan.rules {
                 let id=key.strip_prefix("s:").ok_or(ServiceError::Conflict)?;
-                if tx.execute("UPDATE recurrence_series SET active=0,version=version+1 WHERE id=?1 AND active=1",[id])?!=1 {return Err(ServiceError::Conflict)}
+                let changed = tx.execute(
+                    "UPDATE recurrence_series SET active=0,version=version+1 WHERE id=?1 AND active=1",
+                    [id],
+                )?;
+                if changed != 1 {return Err(ServiceError::Conflict);}
             }
             for id in &plan.tasks {
                 retire_occurrence(tx,id,plan.future.contains(id))?;
             }
             if !plan.future.is_empty(){
                 let id=r.keep.strip_prefix("s:").ok_or(ServiceError::Conflict)?;
-                tx.execute("UPDATE recurrence_series SET cursor_date=MAX(start_date,MIN(cursor_date,?1)) WHERE id=?2",rusqlite::params![r.today,id])?;
+                tx.execute(
+                    "UPDATE recurrence_series SET cursor_date=MAX(start_date,MIN(cursor_date,?1)) WHERE id=?2",
+                    rusqlite::params![r.today,id],
+                )?;
             }
             Ok((None,None))
         })?;
@@ -441,6 +497,37 @@ mod tests {
         assert_eq!(view(&s).snapshot.revision, rev);
     }
     #[test]
+    fn standalone_copy_cancels_its_reminder_only() {
+        let (_dir, s, mut r) = fixture();
+        let v = view(&s);
+        let single = v.groups[0]
+            .iter()
+            .find(|a| a.key.starts_with("t:"))
+            .unwrap();
+        let id = &single.pending[0];
+        r.remove = vec![single.key.clone()];
+        r.expected_rules.clear();
+        r.expected_tasks = single.pending.clone();
+        let db = s.database().unwrap();
+        db.connection.lock().unwrap().execute(
+            "INSERT INTO reminders(id,task_id,slot,scheduled_at,state) VALUES(?1,?2,'at','2099-01-01T00:00:00.000Z','pending')",
+            rusqlite::params![crate::tasks::validation::id(),id]
+        ).unwrap();
+        repair(&s, r).unwrap();
+        let state: String = db
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT state FROM reminders WHERE task_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "cancelled");
+        assert_eq!(view(&s).groups[0].iter().filter(|a| a.active).count(), 3);
+    }
+    #[test]
     fn repair_and_restore() {
         let (_dir, s, r) = fixture();
         let (_, file) = repair(&s, r).unwrap();
@@ -460,15 +547,64 @@ mod tests {
         assert_eq!(view(&s).groups[0].len(), 4);
     }
     #[test]
+    fn cannot_keep_a_rule_that_no_longer_repeats() {
+        let (_dir, s, r) = fixture();
+        s.database()
+            .unwrap()
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE recurrence_series SET end_date=start_date WHERE id=?1",
+                [&r.keep[2..]],
+            )
+            .unwrap();
+        let v = view(&s);
+        assert!(
+            !v.groups[0]
+                .iter()
+                .find(|a| a.key == r.keep)
+                .unwrap()
+                .continues
+        );
+        assert!(plan(&v, &r, r.revision).is_err());
+    }
+    #[test]
+    fn undated_cycle_is_not_a_disposable_copy() {
+        let (_dir, s, mut r) = fixture();
+        s.database()
+            .unwrap()
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE task_schedule SET occurrence_date=NULL WHERE series_id=?1",
+                [&r.keep[2..]],
+            )
+            .unwrap();
+        let v = view(&s);
+        let keeper = v.groups[0].iter().find(|a| a.key == r.keep).unwrap();
+        assert!(keeper.missing_date);
+        r.tidy = true;
+        r.expected_tasks.extend(keeper.pending.clone());
+        assert!(plan(&v, &r, r.revision).is_err());
+    }
+    #[test]
     fn rollback_and_stale_preview() {
         let (_dir, s, mut r) = fixture();
         r.revision -= 1;
         assert!(repair(&s, r).is_err());
         let (_dir, s, r) = fixture();
-        s.database().unwrap().connection.lock().unwrap().execute_batch("CREATE TRIGGER fail BEFORE UPDATE OF deleted_at ON tasks BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        s.database().unwrap().connection.lock().unwrap().execute_batch("CREATE TEMP TRIGGER fail BEFORE UPDATE OF deleted_at ON tasks BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
         let rev = r.revision;
         assert!(repair(&s, r).is_err());
         let v = view(&s);
+        assert_eq!(
+            backup::list(&backup::directory(&s.path).unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(v.snapshot.revision, rev);
         assert_eq!(v.groups[0].iter().filter(|a| a.active).count(), 3);
     }

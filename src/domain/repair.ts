@@ -7,6 +7,8 @@ export interface Source {
   start: string;
   rule: Recurrence | null;
   active: boolean;
+  continues: boolean;
+  missingDate: boolean;
   pending: string[];
   current: string | null;
   template: TaskDraft | null;

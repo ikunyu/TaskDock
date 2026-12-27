@@ -5,6 +5,8 @@ const keep: Source = {
   title: 'fixture',
   start: '2024-01-31',
   active: true,
+  continues: true,
+  missingDate: false,
   rule: { frequency: 'monthly', interval: 1, monthDay: 31, weekdays: [], until: '2024-03-31' },
   pending: ['old', 'now', 'future'],
   current: 'now',
