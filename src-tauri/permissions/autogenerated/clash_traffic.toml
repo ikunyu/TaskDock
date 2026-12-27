@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clash-traffic"
+description = "Enables the clash_traffic command without any pre-configured scope."
+commands.allow = ["clash_traffic"]
+
+[[permission]]
+identifier = "deny-clash-traffic"
+description = "Denies the clash_traffic command without any pre-configured scope."
+commands.deny = ["clash_traffic"]
