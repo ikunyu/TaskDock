@@ -253,13 +253,13 @@ onUnmounted(() => {
                 <label v-if="textOnly">
                   文字与图标颜色
                   <select :value="inkMode" @change="setInk">
-                    <option value="auto">自动适应背景</option>
+                    <option value="auto">自动分区适应</option>
                     <option value="dark">固定深色</option>
                     <option value="light">固定浅色</option>
                   </select>
                 </label>
                 <small v-if="textOnly && inkMode === 'auto'" class="muted">
-                  根据悬浮窗下方的壁纸或软件背景调整字色。仅在本机检测亮度，不保存截图。
+                  日期、顶部按钮和任务列表分别适应背景明暗。仅在本机检测亮度，不保存截图。
                 </small>
                 <label v-if="!textOnly" class="setting-check">
                   <input
