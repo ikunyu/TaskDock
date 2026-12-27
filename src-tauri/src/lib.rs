@@ -8,6 +8,7 @@ mod service;
 mod storage;
 mod task_commands;
 mod tasks;
+mod traffic;
 mod updates;
 
 use std::sync::{atomic::Ordering, Arc};
@@ -87,6 +88,7 @@ pub fn run() {
         })
         .on_window_event(desktop::window_event)
         .invoke_handler(tauri::generate_handler![
+            traffic::clash_traffic,
             data::data_status,
             data::save_backup_settings,
             data::backup_now,

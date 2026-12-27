@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useWidgetPresentation } from '../services/widget-presentation';
 import AppIcon from '../components/AppIcon.vue';
 import AppButton from '../components/AppButton.vue';
+import TrafficPanel from '../components/TrafficPanel.vue';
 import TaskList from '../components/TaskList.vue';
 import type { Task } from '../task-types';
 import { frostedOpacityLimit } from '../desktop-types';
@@ -17,6 +18,11 @@ const updates = useUpdatesStore();
 const hasUpdate = computed(() => !!updates.state.availableBuild);
 const pendingReminders = computed(() => store.reminders.some((r) => r.state === 'notified'));
 const expanded = ref(true);
+const trafficEnabled = ref(localStorage.getItem('widget.clash') === 'on');
+watch(trafficEnabled, (value) => {
+  localStorage.setItem('widget.clash', value ? 'on' : 'off');
+  scheduleLayout();
+});
 const { textOnly, toggleMode, lightInk } = useWidgetPresentation();
 function toggleExpanded() {
   closeMenu();
@@ -165,7 +171,7 @@ async function syncLayout() {
       number(topStyle.columnGap) * 2;
     const gutter = panel.offsetWidth - panel.clientWidth;
     lastWidth = Math.max(
-      120,
+      trafficEnabled.value ? 204 : 120,
       Math.ceil(
         number(css.paddingLeft) +
           number(css.paddingRight) +
@@ -485,6 +491,9 @@ function resize(event: MouseEvent) {
         >
           {{ tab.title }}
         </button>
+        <button :aria-pressed="trafficEnabled" @click="trafficEnabled = !trafficEnabled">
+          Clash 流量
+        </button>
         <button @click="openFood">吃什么</button>
         <button @click="openSettings()">设置</button>
         <button :disabled="store.refreshing" @click="store.refresh()">刷新</button>
@@ -505,6 +514,7 @@ function resize(event: MouseEvent) {
         tabindex="0"
       >
         <div ref="content" class="widget-content">
+          <TrafficPanel v-if="trafficEnabled" :expanded="expanded" @layout="scheduleLayout" />
           <p v-if="!store.ready" class="muted small">正在读取任务…</p>
           <template v-else-if="view === 'tasks'">
             <section v-if="todayTasks.length" class="widget-group" aria-label="今日">

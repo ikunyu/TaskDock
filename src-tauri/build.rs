@@ -16,6 +16,7 @@ fn main() {
     println!("cargo:rustc-env=TASKDOCK_BUILD_ID={build}");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "clash_traffic",
             "data_status",
             "save_backup_settings",
             "backup_now",
