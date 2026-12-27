@@ -28,7 +28,7 @@ pub fn fit_compact(p: &Placement, areas: &[WorkArea]) -> Option<Placement> {
         .or_else(|| usable.first().copied())?;
     let width = p
         .width
-        .clamp(120.0, 480.0)
+        .max(120.0)
         .min(area.width as f64 / area.scale);
     let height = p
         .height

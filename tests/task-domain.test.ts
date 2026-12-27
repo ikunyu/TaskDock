@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { task } from './fixtures';
+import { inspectTasks } from '../src/domain/self-check';
 import { emptySchedule } from '../src/schedule-types';
 import {
   blankDraft,
@@ -18,6 +19,41 @@ import {
 afterEach(() => vi.useRealTimers());
 
 describe('calendar dates and four task views', () => {
+  it('shows only the latest started cycle without grouping independent tasks by title', () => {
+    const today = '2026-10-28';
+    const cycle = (id: string, occurrenceDate: string, seriesId = 'daily') =>
+      task({
+        id,
+        plannedDate: occurrenceDate,
+        schedule: {
+          config: emptySchedule(),
+          seriesId,
+          occurrenceDate,
+          nextAt: null,
+          hasNotified: false,
+        },
+      });
+    const old = cycle('old', '2026-10-27');
+    const current = cycle('current', today);
+    const next = cycle('next', '2026-10-29');
+    const other = cycle('other', today, 'weekly');
+    const independent = task({ id: 'ordinary' });
+    const rows = [next, current, other, old, independent];
+    const audit = inspectTasks(rows, new Date(2026, 9, 28, 12).getTime());
+    expect(audit.count).toBe(3);
+    expect(audit.findings).toHaveLength(2);
+    expect(audit.findings.map((f) => f.summary).join(' ')).not.toContain(current.title);
+    expect(audit.findings[0]?.summary).toContain('同一系列有 2 期');
+    expect(audit.findings[1]?.summary).toContain('2 个系列、1 条无系列任务');
+    for (const list of [widgetTasks(rows, today), tasksForView(rows, 'today', today)]) {
+      expect(list.map((item) => item.id).sort()).toEqual(['current', 'ordinary', 'other']);
+    }
+    expect(widgetTasks(rows, today, Date.now(), 'plan')).toEqual([]);
+    const done = task({ ...current, status: 'completed', completedAt: '2026-10-28T06:00:00Z' });
+    expect(widgetTasks([old, done], today)).toEqual([done]);
+    expect(tasksForView([old, done], 'today', today)).toEqual([]);
+    expect(tasksForView([old, done], 'done', today)).toEqual([done]);
+  });
   it('rejects past dates only in the creation policy, preserving general historical validation', () => {
     const draft = blankDraft('2026-10-29');
     draft.title = '保留草稿';

@@ -11,13 +11,15 @@ import { frostedOpacityLimit, widgetFontOptions, type DesktopSettings } from '..
 import DataManagement from './DataManagement.vue';
 import UpdatePanel from './UpdatePanel.vue';
 import ReminderCenter from './ReminderCenter.vue';
-const { textOnly, toggleMode, lightInk, toggleInk } = useWidgetPresentation();
+import SelfCheck from './SelfCheck.vue';
+const { textOnly, toggleMode, lightInk, inkMode, setInk } = useWidgetPresentation();
 const dataBusy = ref(false);
 const groups = [
   { id: 'desktop', label: '外观' },
   { id: 'behavior', label: '窗口与快捷键' },
   { id: 'reminders', label: '提醒' },
   { id: 'data', label: '数据管理' },
+  { id: 'check', label: '自检' },
   { id: 'status', label: '关于' },
 ] as const;
 const tab = ref<(typeof groups)[number]['id']>('desktop');
@@ -205,7 +207,11 @@ onUnmounted(() => {
         >
       </div>
       <div ref="page" class="settings-body">
-        <form id="preferences" v-show="tab !== 'data' && tab !== 'status'" @submit.prevent="save">
+        <form
+          id="preferences"
+          v-show="!['data', 'status', 'check'].includes(tab)"
+          @submit.prevent="save"
+        >
           <fieldset :disabled="app.busy || dataBusy">
             <section
               class="settings-page"
@@ -244,10 +250,17 @@ onUnmounted(() => {
                 <small class="muted"
                   >主题、纯文字模式和磨砂开关立即生效。纯文字模式隐藏背景和磨砂。</small
                 >
-                <label v-if="textOnly" class="setting-check">
-                  <input type="checkbox" :checked="lightInk" @change="toggleInk" />
-                  使用浅色文字和图标（适合深色壁纸）
+                <label v-if="textOnly">
+                  文字与图标颜色
+                  <select :value="inkMode" @change="setInk">
+                    <option value="auto">自动适应背景</option>
+                    <option value="dark">固定深色</option>
+                    <option value="light">固定浅色</option>
+                  </select>
                 </label>
+                <small v-if="textOnly && inkMode === 'auto'" class="muted">
+                  根据悬浮窗下方的壁纸或软件背景调整字色。仅在本机检测亮度，不保存截图。
+                </small>
                 <label v-if="!textOnly" class="setting-check">
                   <input
                     type="checkbox"
@@ -404,6 +417,15 @@ onUnmounted(() => {
         </form>
         <ReminderCenter v-if="tab === 'reminders'" @open="openReminderTask" />
         <section
+          v-show="tab === 'check'"
+          id="settings-page-check"
+          role="tabpanel"
+          aria-labelledby="settings-tab-check"
+          class="settings-page"
+        >
+          <SelfCheck :disabled="dataBusy || app.busy" />
+        </section>
+        <section
           v-show="tab === 'status'"
           id="settings-page-status"
           role="tabpanel"
@@ -453,7 +475,7 @@ onUnmounted(() => {
           @click="exit"
           >退出 TaskDock</AppButton
         >
-        <template v-if="changed || (tab !== 'data' && tab !== 'status')">
+        <template v-if="changed || !['data', 'status', 'check'].includes(tab)">
           <AppButton :disabled="!changed || app.busy || dataBusy" @click="reload"
             >撤销修改</AppButton
           >

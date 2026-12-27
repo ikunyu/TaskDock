@@ -122,6 +122,7 @@ pub fn run() {
             desktop::reset_window_positions,
             desktop::exit_app,
             desktop::widget_window_action,
+            desktop::widget_background_brightness,
             desktop::lock_widget,
             desktop::unlock_widget,
             desktop::set_widget_lock_bounds,

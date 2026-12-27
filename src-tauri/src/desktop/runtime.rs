@@ -98,7 +98,7 @@ fn apply_widget_layout(
             44.0_f64.min(safe.height),
         )))
         .map_err(internal)?;
-        w.set_max_size(Some(LogicalSize::new(480.0, 600.0)))
+        w.set_max_size(Some(LogicalSize::new(safe.width, 600.0)))
             .map_err(internal)?;
         w.set_size(LogicalSize::new(safe.width, safe.height))
             .map_err(internal)?;
@@ -117,7 +117,7 @@ pub fn set_widget_layout(
     text_only: bool,
 ) -> Result<(), AppError> {
     if !width.is_finite()
-        || !(120.0..=900.0).contains(&width)
+        || width < 120.0 || (expanded && width > 900.0)
         || !height.is_finite()
         // The expanded window already allows 800 logical pixels of height and
         // its content is now sized from the real task list, so a taller request
@@ -146,7 +146,13 @@ pub fn set_widget_layout(
     }
     let mut next = previous.clone();
     next.expanded = expanded;
-    next.compact_size = (width, height);
+    if !expanded {
+        let monitor = w.current_monitor().map_err(internal)?
+            .or(w.primary_monitor().map_err(internal)?)
+            .ok_or_else(|| internal("widget monitor missing"))?;
+        let available = monitor.work_area().size.width as f64 / monitor.scale_factor();
+        next.compact_size = (width.min(available), height);
+    }
     if expanded {
         // The workspace asks for its own width (card only, or card plus the side panel) and a content height.
         next.expanded_size = (width.clamp(160.0, 900.0), height.clamp(120.0, 800.0));
@@ -263,6 +269,13 @@ fn watch_fullscreen(app: AppHandle) {
             // Recheck after the final event: some players remove their window
             // frame only at the end of a resize animation.
             if changed {
+                // Notify before the fullscreen debounce so text contrast can
+                // follow a foreground switch or drag on the next frame.
+                if app.state::<DesktopRuntime>().text_only.load(Ordering::Relaxed) {
+                    if let Some(widget) = app.get_webview_window("widget") {
+                        let _ = widget.emit("taskdock://background-changed", ());
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(80));
                 let _ = events.try_recv();
             }

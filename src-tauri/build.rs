@@ -31,6 +31,7 @@ fn main() {
             "reset_window_positions",
             "exit_app",
             "widget_window_action",
+            "widget_background_brightness",
             "lock_widget",
             "unlock_widget",
             "set_widget_lock_bounds",

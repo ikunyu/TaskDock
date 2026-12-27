@@ -99,7 +99,10 @@ onUnmounted(() => {
         ref="panel"
         tabindex="-1"
         data-taskdock-dialog
-        :class="drawer ? 'detail-drawer' : 'dialog-panel'"
+        :class="[
+          drawer ? 'detail-drawer' : 'dialog-panel',
+          { 'confirmation-panel': $slots.actions },
+        ]"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="headingId"
@@ -114,7 +117,11 @@ onUnmounted(() => {
             ><AppIcon name="close"
           /></AppButton>
         </header>
-        <slot />
+        <template v-if="$slots.actions">
+          <div class="confirmation-body" tabindex="0"><slot /></div>
+          <div class="dialog-actions"><slot name="actions" /></div>
+        </template>
+        <slot v-else />
       </section>
     </div>
   </Teleport>
