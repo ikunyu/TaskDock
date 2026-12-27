@@ -18,7 +18,7 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>();
   <DialogFrame :title="title" :busy="busy" @close="emit('cancel')"
     ><p class="dialog-message">{{ message }}</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <div class="dialog-actions">
+    <template #actions>
       <AppButton :disabled="busy" @click="emit('cancel')">取消</AppButton
       ><AppButton
         :variant="danger ? 'danger' : 'primary'"
@@ -26,6 +26,6 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>();
         @click="emit('confirm')"
         >{{ busy ? '正在处理…' : confirmLabel }}</AppButton
       >
-    </div></DialogFrame
+    </template></DialogFrame
   >
 </template>

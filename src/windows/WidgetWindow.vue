@@ -10,7 +10,7 @@ import { bridge } from '../services/bridge';
 import { useAppStore } from '../stores/app';
 import { useTasksStore } from '../stores/tasks';
 import { useUpdatesStore } from '../stores/updates';
-import { widgetTasks, isTimedOut } from '../domain/tasks';
+import { widgetTasks } from '../domain/tasks';
 const app = useAppStore(),
   store = useTasksStore();
 const updates = useUpdatesStore();
@@ -62,8 +62,7 @@ const futureTasks = computed(() => widgetTasks(store.tasks, store.today, store.n
 const visibleTasks = computed(() => [...todayTasks.value, ...futureTasks.value]);
 const surface = ref<HTMLElement>(),
   header = ref<HTMLElement>(),
-  content = ref<HTMLElement>(),
-  textProbe = ref<HTMLElement>();
+  content = ref<HTMLElement>();
 let lockBoundsKey = '';
 async function syncLockBounds() {
   const button = surface.value?.querySelector('.widget-lock');
@@ -113,6 +112,15 @@ let appliedPlain = false,
   appliedAt = 0;
 let measureTimer: ReturnType<typeof setTimeout> | undefined;
 let observer: ResizeObserver | undefined;
+let dialogObserver: MutationObserver | undefined;
+let confirming = false;
+function syncConfirmation() {
+  const open = !!document.querySelector('.dialog-backdrop .confirmation-panel');
+  if (open === confirming) return;
+  confirming = open;
+  previousHeight = previousWidth = -1;
+  scheduleLayout();
+}
 function scheduleLayout() {
   if (disposed) return;
   clearTimeout(measureTimer);
@@ -123,20 +131,11 @@ function scheduleLayout() {
 async function syncLayout() {
   await nextTick();
   await syncLockBounds();
-  if (
-    disposed ||
-    !app.ready ||
-    !surface.value ||
-    !header.value ||
-    !content.value ||
-    !textProbe.value
-  )
-    return;
+  if (disposed || !app.ready || !surface.value || !header.value || !content.value) return;
   const mode = expanded.value;
   const root = surface.value.querySelector<HTMLElement>('.widget-card') ?? surface.value,
     top = header.value,
-    body = content.value,
-    probe = textProbe.value;
+    body = content.value;
   const panel = body.parentElement!;
   const number = (value: string) => Number.parseFloat(value) || 0;
   const outerHeight = (element: Element) => {
@@ -152,23 +151,11 @@ async function syncLayout() {
   const css = getComputedStyle(root),
     panelCss = getComputedStyle(panel);
   if (!mode) {
-    const textWidth = (text: string, element: Element) => {
-      probe.style.font = getComputedStyle(element).font;
-      probe.textContent = text;
-      return probe.getBoundingClientRect().width;
-    };
-    const titleElement = root.querySelector('.task-title') ?? body;
-    let titleWidth = 0;
-    for (const task of visibleTasks.value) {
-      titleWidth = Math.max(
-        titleWidth,
-        textWidth(
-          `${isTimedOut(task, store.today, store.now) ? '超时 · ' : ''}${task.title.replace(/\s+/g, ' ')}`,
-          titleElement,
-        ),
-      );
-    }
-    probe.textContent = '';
+    // Measure the actual single-line titles, including prefixes and the active view.
+    const titleWidth = Array.from(body.querySelectorAll('.task-title')).reduce(
+      (max, title) => Math.max(max, title.getBoundingClientRect().width),
+      0,
+    );
     const topStyle = getComputedStyle(top);
     const headerWidth =
       Array.from(top.children).reduce(
@@ -177,16 +164,13 @@ async function syncLayout() {
       ) +
       number(topStyle.columnGap) * 2;
     const gutter = panel.offsetWidth - panel.clientWidth;
-    lastWidth = Math.min(
-      180,
-      Math.max(
-        120,
-        Math.ceil(
-          number(css.paddingLeft) +
-            number(css.paddingRight) +
-            Math.max(headerWidth, titleWidth + gutter) +
-            2,
-        ),
+    lastWidth = Math.max(
+      120,
+      Math.ceil(
+        number(css.paddingLeft) +
+          number(css.paddingRight) +
+          Math.max(headerWidth, titleWidth + gutter) +
+          4,
       ),
     );
   }
@@ -249,6 +233,12 @@ async function syncLayout() {
     lastHeight = Math.min(limit, Math.max(44, wantedCompact));
     contentFits.value = wantedCompact <= limit;
   }
+  // Teleported confirmations are outside the measured task list. Reserve
+  // enough space even when the compact widget holds a single short task.
+  if (confirming) {
+    lastWidth = Math.max(lastWidth, 288);
+    lastHeight = Math.max(lastHeight, 204);
+  }
   const plain = textOnly.value;
   const key = [mode, plain, lastWidth, lastHeight].join(':');
   if (key === requestedKey) return;
@@ -308,6 +298,14 @@ watch(
 );
 onMounted(() => {
   window.addEventListener('blur', closeMenu);
+  dialogObserver = new MutationObserver(() => {
+    syncConfirmation();
+    if (!expanded.value) scheduleLayout();
+  });
+  dialogObserver.observe(document.body, { childList: true });
+  if (content.value)
+    dialogObserver.observe(content.value, { childList: true, characterData: true, subtree: true });
+  syncConfirmation();
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(scheduleLayout);
     if (content.value) observer.observe(content.value);
@@ -323,6 +321,7 @@ onBeforeUnmount(() => {
   disposed = true;
   layoutRequest++;
   observer?.disconnect();
+  dialogObserver?.disconnect();
   clearTimeout(measureTimer);
 });
 const completed = computed(
@@ -572,7 +571,6 @@ function resize(event: MouseEvent) {
         aria-label="调整悬浮窗大小"
         @mousedown.prevent.stop="resize"
       />
-      <span ref="textProbe" class="widget-text-probe" aria-hidden="true" />
     </section>
   </main>
 </template>

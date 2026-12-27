@@ -80,13 +80,31 @@ export function inView(task: Task, view: TaskView, today: string, now = Date.now
   if (task.schedule?.seriesId && (task.plannedDate ?? '') > today) return false;
   return !timedOut && task.plannedDate !== null && task.plannedDate > today;
 }
+// The scheduler can refresh after midnight or after a restored snapshot.
+// Select by the immutable cycle key, never by title or an edited deadline.
+function currentCycles(tasks: Task[], today: string): Task[] {
+  const current = new Map<string, Task>();
+  for (const task of tasks) {
+    const cycle = task.schedule;
+    if (task.deletedAt || !cycle?.seriesId || !cycle.occurrenceDate || cycle.occurrenceDate > today)
+      continue;
+    const previous = current.get(cycle.seriesId);
+    if (!previous || cycle.occurrenceDate > (previous.schedule?.occurrenceDate ?? ''))
+      current.set(cycle.seriesId, task);
+  }
+  return tasks.filter((task) => {
+    const cycle = task.schedule;
+    if (!cycle?.seriesId || !cycle.occurrenceDate) return true;
+    return current.get(cycle.seriesId) === task;
+  });
+}
 export function tasksForView(
   tasks: Task[],
   view: TaskView,
   today: string,
   now = Date.now(),
 ): Task[] {
-  return tasks
+  return (view === 'today' ? currentCycles(tasks, today) : tasks)
     .filter((task) => inView(task, view, today, now))
     .sort((a, b) => {
       if (view === 'inbox' && a.status !== b.status) return a.status === 'pending' ? -1 : 1;
@@ -117,7 +135,7 @@ export function widgetTasks(
   now = Date.now(),
   view: 'today' | 'plan' = 'today',
 ): Task[] {
-  return tasks
+  return currentCycles(tasks, today)
     .filter((task) => {
       if (task.deletedAt) return false;
       if (task.status === 'pending') return inView(task, view, today, now);

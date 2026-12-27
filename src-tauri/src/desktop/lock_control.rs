@@ -64,7 +64,8 @@ pub fn set_bounds(app: &AppHandle, bounds: Bounds) -> Result<(), AppError> {
         return Err(AppError::internal("invalid widget lock bounds"));
     }
     let bounds = Bounds {
-        x: bounds.x.clamp(0.0, 900.0),
+        // sync() clamps to the real widget width after layout.
+        x: bounds.x.max(0.0),
         y: bounds.y.clamp(0.0, 800.0),
         width: bounds.width.clamp(8.0, 80.0),
         height: bounds.height.clamp(8.0, 80.0),

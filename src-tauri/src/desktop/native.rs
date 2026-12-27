@@ -1,3 +1,49 @@
+#[cfg(windows)]
+pub fn background_brightness(window: &tauri::WebviewWindow) -> Option<u8> {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindowVisible},
+    };
+    let hwnd = window.hwnd().ok()?.0 as _;
+    let mut rect = RECT::default();
+    let mut values = [0u8; 9];
+    let mut count = 0;
+    // Sample the composited desktop, never the WebView's transparent buffer.
+    // Only a median leaves this function. The caller cannot specify coordinates.
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut rect) == 0 {
+            return None;
+        }
+        let dc = GetDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        for row in [17, 49, 83] {
+            for col in [12, 51, 88] {
+                let x = rect.left + (rect.right - rect.left) * col / 100;
+                let y = rect.top + (rect.bottom - rect.top) * row / 100;
+                let rgb = GetPixel(dc, x, y);
+                if rgb != u32::MAX {
+                    let r = rgb & 255;
+                    let g = (rgb >> 8) & 255;
+                    let b = (rgb >> 16) & 255;
+                    values[count] = ((54 * r + 183 * g + 19 * b) >> 8) as u8;
+                    count += 1;
+                }
+            }
+        }
+        ReleaseDC(std::ptr::null_mut(), dc);
+    }
+    values[..count].sort_unstable();
+    (count >= 3).then(|| values[count / 2])
+}
+
+#[cfg(not(windows))]
+pub fn background_brightness(_: &tauri::WebviewWindow) -> Option<u8> {
+    None
+}
+
 /// Per-element opacity is handled by the transparent WebView. Only the
 /// separate input-only unlock window needs a native alpha override.
 pub fn widget_style(window: &tauri::WebviewWindow, locked: bool) -> tauri::Result<()> {

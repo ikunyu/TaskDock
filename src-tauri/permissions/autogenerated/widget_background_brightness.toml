@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widget-background-brightness"
+description = "Enables the widget_background_brightness command without any pre-configured scope."
+commands.allow = ["widget_background_brightness"]
+
+[[permission]]
+identifier = "deny-widget-background-brightness"
+description = "Denies the widget_background_brightness command without any pre-configured scope."
+commands.deny = ["widget_background_brightness"]
